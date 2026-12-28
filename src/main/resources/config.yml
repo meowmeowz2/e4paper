@@ -1,0 +1,20 @@
+# e4paper - port of e4all 2.6.1-beta for Paper 1.21.11
+# This build intentionally does not include Iroh, Dialtone, or P2P voice transport.
+
+host-enabled: true
+auto-start: true
+local-host: 127.0.0.1
+# 0 means use the port configured in server.properties.
+local-port: 0
+
+relay:
+  use-broker: true
+  broker-url: https://broker.e4mc.link/getBestRelay
+  host: test.e4mc.link
+  port: 25575
+  keepalive-seconds: 15
+  connect-timeout-ms: 15000
+
+offline-mode:
+  enabled: false
+  uuid-fixer: false
