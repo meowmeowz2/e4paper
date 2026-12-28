@@ -22,7 +22,11 @@ dependencies {
     }
     // Netty's native QUIC transport. Keep the platform-native artifact in the
     // plugin so server owners do not need to install native libraries manually.
-    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_version}:linux-x86_64"
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:linux-x86_64"
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:linux-aarch_64"
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:osx-x86_64"
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:osx-aarch_64"
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:windows-x86_64"
 }
 
 java {
@@ -44,7 +48,6 @@ processResources {
 
 shadowJar {
     archiveClassifier = ''
-    relocate 'io.netty', 'link.e4paper.libs.netty'
     relocate 'com.google.gson', 'link.e4paper.libs.gson'
 }
 
