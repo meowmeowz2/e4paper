@@ -77,7 +77,7 @@ final class RelaySession {
                     .build();
             ChannelHandler codec = new QuicClientCodecBuilder()
                     .sslContext(ssl)
-                    .sslEngineProvider(allocator -> ssl.newEngine(allocator, relay.host, relay.port))
+                    .sslEngineProvider(channel -> ssl.newEngine(channel.alloc(), relay.host, relay.port))
                     .initialMaxStreamsBidirectional(512)
                     .maxIdleTimeout(MAX_IDLE_SECONDS, TimeUnit.SECONDS)
                     .initialMaxData(1L << 40)
