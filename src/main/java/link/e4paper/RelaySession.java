@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
 
 /**
  * e4mc QUIC relay client. Incoming relay streams are bridged to the local
@@ -90,7 +91,7 @@ final class RelaySession {
             Bootstrap bootstrap = new Bootstrap().group(group).channel(NioDatagramChannel.class).handler(codec);
             bootstrap.bind(0).addListener((ChannelFutureListener) bound -> {
                 if (!bound.isSuccess()) {
-                    fail("Could not bind UDP socket: " + bound.cause());
+                    fail("Could not bind UDP socket", bound.cause());
                     return;
                 }
                 datagram = bound.channel();
@@ -106,7 +107,7 @@ final class RelaySession {
                             .handler(new ChannelInboundHandlerAdapter() {
                                 @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
                                     plugin.getLogger().warning("QUIC relay error: " + cause);
-                                    fail("Relay connection failed: " + cause.getMessage());
+                                    fail("Relay connection failed", cause);
                                 }
                                 @Override public void channelInactive(ChannelHandlerContext ctx) {
                                     if (!stopped.get()) fail("Relay connection closed.");
@@ -115,18 +116,18 @@ final class RelaySession {
                             .remoteAddress(new InetSocketAddress(address, relay.port))
                             .connect().addListener((io.netty.util.concurrent.Future<QuicChannel> connected) -> {
                                 if (!connected.isSuccess()) {
-                                    fail("Could not connect to relay: " + connected.cause());
+                                    fail("Could not connect to relay", connected.cause());
                                     return;
                                 }
                                 quic = connected.getNow();
                                 openControlStream();
                             });
                 } catch (Throwable error) {
-                    fail("Relay setup failed: " + error.getMessage());
+                    fail("Relay setup failed", error);
                 }
             });
         } catch (Throwable error) {
-            fail("Could not start relay: " + error.getMessage());
+            fail("Could not start relay", error);
         }
     }
 
@@ -143,7 +144,7 @@ final class RelaySession {
             }
         }).addListener((io.netty.util.concurrent.Future<QuicStreamChannel> created) -> {
             if (!created.isSuccess()) {
-                fail("Could not open relay control stream: " + created.cause());
+                fail("Could not open relay control stream", created.cause());
                 return;
             }
             control = created.getNow();
@@ -294,9 +295,24 @@ final class RelaySession {
     }
 
     private void fail(String reason) {
+        fail(reason, null);
+    }
+
+    /**
+     * Records the complete exception chain in the server log. Keeping the
+     * Throwable attached is important for native QUIC load/link failures,
+     * whose useful details are usually nested in the stack trace.
+     */
+    private void fail(String reason, Throwable cause) {
         if (!stopped.compareAndSet(false, true)) return;
-        state = "failed: " + reason;
-        plugin.getLogger().severe("e4paper: " + reason);
+        String detail = cause == null ? reason
+                : reason + " (" + cause.getClass().getName() + ": " + cause.getMessage() + ")";
+        state = "failed: " + detail;
+        if (cause == null) {
+            plugin.getLogger().severe("e4paper: " + reason);
+        } else {
+            plugin.getLogger().log(Level.SEVERE, "e4paper: " + reason, cause);
+        }
         ScheduledFuture<?> task = keepalive;
         if (task != null) task.cancel(false);
         Channel controlChannel = control;
