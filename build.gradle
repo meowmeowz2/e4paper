@@ -9,6 +9,7 @@ version = providers.gradleProperty('plugin_version').get()
 repositories {
     mavenCentral()
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://maven.is-quite.gay' }
 }
 
 dependencies {
