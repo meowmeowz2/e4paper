@@ -13,6 +13,9 @@ public final class E4PaperPlugin extends JavaPlugin {
         saveDefaultConfig();
         getLogger().info("e4paper loaded. Source compatibility target: e4all 2.6.1-beta / Paper 1.21.11.");
         getLogger().info("P2P transports are deliberately excluded.");
+        if (getConfig().getBoolean("offline-mode.enabled", false) && getServer().getOnlineMode()) {
+            getLogger().warning("offline-mode.enabled is set, but Paper is still in online mode. Set online-mode=false in server.properties and restart; Bukkit cannot toggle authentication at runtime.");
+        }
         if (getConfig().getBoolean("host-enabled", true)
                 && getConfig().getBoolean("auto-start", true)) {
             Bukkit.getScheduler().runTask(this, () -> startTunnel(Bukkit.getConsoleSender()));
@@ -30,7 +33,7 @@ public final class E4PaperPlugin extends JavaPlugin {
             return;
         }
         int port = getConfig().getInt("local-port", 0);
-        if (port <= 0) port = Bukkit.getPort();
+        if (port <= 0) port = getServer().getPort();
         String host = getConfig().getString("local-host", "127.0.0.1");
         relaySession = new RelaySession(this, host, port);
         relaySession.startAsync();
