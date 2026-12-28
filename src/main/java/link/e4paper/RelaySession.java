@@ -51,7 +51,7 @@ final class RelaySession {
     }
 
     boolean isRunning() {
-        return "starting".equals(state) || "started".equals(state);
+        return !stopped.get() && !state.startsWith("failed") && !"stopped".equals(state);
     }
 
     String status() {
@@ -293,10 +293,19 @@ final class RelaySession {
     }
 
     private void fail(String reason) {
-        if (stopped.get()) return;
+        if (!stopped.compareAndSet(false, true)) return;
         state = "failed: " + reason;
         plugin.getLogger().severe("e4paper: " + reason);
-        stop();
+        ScheduledFuture<?> task = keepalive;
+        if (task != null) task.cancel(false);
+        Channel controlChannel = control;
+        if (controlChannel != null) controlChannel.close();
+        QuicChannel quicChannel = quic;
+        if (quicChannel != null) quicChannel.close();
+        Channel udp = datagram;
+        if (udp != null) udp.close();
+        EventLoopGroup eventLoops = group;
+        if (eventLoops != null) eventLoops.shutdownGracefully(0, 2, TimeUnit.SECONDS);
     }
 
     private static final class Relay {
