@@ -1,0 +1,15 @@
+name: e4paper
+version: '${version}'
+main: link.e4paper.E4PaperPlugin
+api-version: '1.21.11'
+description: e4all 2.6.1-beta relay hosting port for Paper.
+author: meowmeowz2
+commands:
+  e4paper:
+    description: Manage the e4paper relay tunnel.
+    usage: /e4paper <start|stop|status>
+    permission: e4paper.admin
+permissions:
+  e4paper.admin:
+    description: Manage the e4paper tunnel.
+    default: op
