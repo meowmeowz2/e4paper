@@ -1,0 +1,52 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.2.2'
+}
+
+group = 'link.e4mc'
+version = providers.gradleProperty('plugin_version').get()
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:${paper_api_version}"
+
+    implementation "com.google.code.gson:gson:2.13.2"
+    implementation "io.netty:netty-all:${netty_version}"
+    implementation("io.netty.incubator:netty-incubator-codec-classes-quic:${quic_version}") {
+        exclude group: 'io.netty'
+    }
+    // Netty's native QUIC transport. Keep the platform-native artifact in the
+    // plugin so server owners do not need to install native libraries manually.
+    runtimeOnly "io.netty.incubator:netty-incubator-codec-native-quic:${quic_version}:linux-x86_64"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+processResources {
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') {
+        expand(version: project.version)
+    }
+}
+
+shadowJar {
+    archiveClassifier = ''
+    relocate 'io.netty', 'link.e4paper.libs.netty'
+    relocate 'com.google.gson', 'link.e4paper.libs.gson'
+}
+
+build {
+    dependsOn shadowJar
+}
