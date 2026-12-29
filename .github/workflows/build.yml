@@ -17,11 +17,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Inspect resolved QUIC dependencies
-        run: |
-          gradle dependencyInsight --dependency netty-incubator-codec-classes-quic --configuration runtimeClasspath
-          gradle dependencyInsight --dependency netty-incubator-codec-native-quic --configuration runtimeClasspath
-          gradle dependencyInsight --dependency netty-all --configuration runtimeClasspath
       - name: Build Paper plugin and Fabric client mod
         run: gradle build
       - name: Upload Paper plugin
