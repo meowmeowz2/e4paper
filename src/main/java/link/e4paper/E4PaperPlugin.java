@@ -4,14 +4,22 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.lang.reflect.Method;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.util.Arrays;
 
-public final class E4PaperPlugin extends JavaPlugin implements PluginMessageListener {
+public final class E4PaperPlugin extends JavaPlugin implements PluginMessageListener, Listener {
     public static final String VOICE_CHANNEL = "e4paper:voice";
+    private static final byte RELAY_HANDSHAKE = 3;
     private RelaySession relaySession;
     // Keep optional SVC API types out of this class's signatures so e4paper
     // still loads normally when Simple Voice Chat is not installed.
@@ -23,6 +31,7 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         saveDefaultConfig();
         getServer().getMessenger().registerIncomingPluginChannel(this, VOICE_CHANNEL, this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, VOICE_CHANNEL);
+        getServer().getPluginManager().registerEvents(this, this);
 
         getLogger().info("e4paper loaded. Source compatibility target: e4all 2.6.1-beta / Paper 1.21.11.");
         getLogger().info("Voice relay uses authenticated Minecraft plugin messages over the e4paper tunnel.");
@@ -52,6 +61,50 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         }
     }
 
+    /**
+     * RelayStreamBridge opens the backend Minecraft connection from this
+     * server itself. Such players arrive from a local interface; ordinary
+     * direct connections arrive from a remote address. Only advertise relay
+     * voice transport to the former.
+     */
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        if (!isLocalConnection(player)) return;
+
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline()) return;
+            player.sendPluginMessage(this, VOICE_CHANNEL, withVarIntLength(new byte[]{RELAY_HANDSHAKE}));
+            getLogger().fine("Advertised e4paper voice relay transport to " + player.getName() + ".");
+        }, 2L);
+    }
+
+    private boolean isLocalConnection(Player player) {
+        InetSocketAddress remote = player.getAddress();
+        if (remote == null || remote.getAddress() == null) return false;
+        InetAddress address = remote.getAddress();
+        if (address.isLoopbackAddress()) return true;
+        try {
+            return NetworkInterface.getByInetAddress(address) != null;
+        } catch (SocketException ignored) {
+            return false;
+        }
+    }
+
+    private static byte[] withVarIntLength(byte[] body) {
+        byte[] framed = new byte[body.length + 5];
+        int value = body.length;
+        int index = 0;
+        while ((value & ~0x7f) != 0) {
+            framed[index++] = (byte) ((value & 0x7f) | 0x80);
+            value >>>= 7;
+        }
+        framed[index++] = (byte) value;
+        return Arrays.copyOf(framed, index + body.length) {{
+            System.arraycopy(body, 0, this, index, body.length);
+        }};
+    }
+
     @Override
     public void onDisable() {
         Object integration = voicechatPlugin;
@@ -66,6 +119,7 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         voicechatSocket = null;
         getServer().getMessenger().unregisterIncomingPluginChannel(this, VOICE_CHANNEL, this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this, VOICE_CHANNEL);
+        PlayerJoinEvent.getHandlerList().unregister(this);
         stopTunnel();
     }
 
