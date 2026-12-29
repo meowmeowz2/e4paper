@@ -3,11 +3,11 @@ package link.e4paper.fabric.voice;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 public record VoicePayload(byte[] data) implements CustomPacketPayload {
     public static final Type<VoicePayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath("e4paper", "voice"));
+            new Type<>(Identifier.fromNamespaceAndPath("e4paper", "voice"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, VoicePayload> CODEC =
             StreamCodec.of(
