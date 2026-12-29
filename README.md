@@ -15,7 +15,7 @@ The Fabric client mod is in `fabric-client/`. The Paper plugin and client mod ar
 
 ## Build
 
-Requires JDK 21 and Gradle 8.14.3 or newer.
+Requires JDK 21 and Gradle 9.2.1 or newer.
 
     gradle build
 
