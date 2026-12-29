@@ -166,5 +166,20 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
         public UUID playerId() {
             return playerId;
         }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof RelayPlayerAddress address && playerId.equals(address.playerId);
+        }
+
+        @Override
+        public int hashCode() {
+            return playerId.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "RelayPlayerAddress[" + playerId + "]";
+        }
     }
 }
