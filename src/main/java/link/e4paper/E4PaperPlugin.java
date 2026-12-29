@@ -10,6 +10,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -92,17 +93,15 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
     }
 
     private static byte[] withVarIntLength(byte[] body) {
-        byte[] framed = new byte[body.length + 5];
+        ByteArrayOutputStream out = new ByteArrayOutputStream(body.length + 5);
         int value = body.length;
-        int index = 0;
         while ((value & ~0x7f) != 0) {
-            framed[index++] = (byte) ((value & 0x7f) | 0x80);
+            out.write((value & 0x7f) | 0x80);
             value >>>= 7;
         }
-        framed[index++] = (byte) value;
-        return Arrays.copyOf(framed, index + body.length) {{
-            System.arraycopy(body, 0, this, index, body.length);
-        }};
+        out.write(value);
+        out.writeBytes(body);
+        return out.toByteArray();
     }
 
     @Override
@@ -119,7 +118,6 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         voicechatSocket = null;
         getServer().getMessenger().unregisterIncomingPluginChannel(this, VOICE_CHANNEL, this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this, VOICE_CHANNEL);
-        PlayerJoinEvent.getHandlerList().unregister(this);
         stopTunnel();
     }
 
