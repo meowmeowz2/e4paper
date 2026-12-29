@@ -22,10 +22,15 @@ jobs:
           gradle dependencyInsight --dependency netty-incubator-codec-classes-quic --configuration runtimeClasspath
           gradle dependencyInsight --dependency netty-incubator-codec-native-quic --configuration runtimeClasspath
           gradle dependencyInsight --dependency netty-all --configuration runtimeClasspath
-      - name: Build plugin
+      - name: Build Paper plugin and Fabric client mod
         run: gradle build
-      - name: Upload plugin jar
+      - name: Upload Paper plugin
         uses: actions/upload-artifact@v4
         with:
-          name: e4paper
+          name: e4paper-paper
           path: build/libs/*.jar
+      - name: Upload Fabric 1.21.11 client mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: e4paper-svc-fabric-1.21.11
+          path: fabric-client/build/libs/*.jar
