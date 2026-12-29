@@ -10,10 +10,12 @@ repositories {
     mavenCentral()
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
     maven { url = 'https://maven.is-quite.gay' }
+    maven { url = 'https://maven.maxhenkel.de/repository/public' }
 }
 
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${paper_api_version}"
+    compileOnly "de.maxhenkel.voicechat:voicechat-api:${voicechat_api_version}"
 
     implementation "com.google.code.gson:gson:2.13.2"
     implementation "io.netty:netty-all:${netty_version}"
@@ -21,17 +23,11 @@ dependencies {
         exclude group: 'io.netty'
     }
 
-    // The native artifact publishes a dependency on the upstream Java QUIC
-    // classes. Exclude it so it cannot override the e4mc-patched classes
-    // requested above (Gradle otherwise selects 0.0.74.Final over
-    // 0.0.74.Final.e4mc.1 during version conflict resolution).
     def addNativeQuic = { String classifier ->
         runtimeOnly("io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:${classifier}") {
             exclude group: 'io.netty.incubator', module: 'netty-incubator-codec-classes-quic'
         }
     }
-
-    // Bundle native QUIC transports for supported server platforms.
     addNativeQuic('linux-x86_64')
     addNativeQuic('linux-aarch_64')
     addNativeQuic('osx-x86_64')
