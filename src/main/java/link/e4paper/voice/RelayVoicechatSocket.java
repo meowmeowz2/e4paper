@@ -105,7 +105,16 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
         @Override public SocketAddress getSocketAddress() { return address; }
     }
 
-    public record RelayPlayerAddress(UUID playerId) extends SocketAddress {
+    public static final class RelayPlayerAddress extends SocketAddress {
         private static final long serialVersionUID = 1L;
+        private final UUID playerId;
+
+        public RelayPlayerAddress(UUID playerId) {
+            this.playerId = playerId;
+        }
+
+        public UUID playerId() {
+            return playerId;
+        }
     }
 }
