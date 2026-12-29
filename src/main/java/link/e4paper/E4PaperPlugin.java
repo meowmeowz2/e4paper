@@ -1,8 +1,5 @@
 package link.e4paper;
 
-import de.maxhenkel.voicechat.api.BukkitVoicechatService;
-import link.e4paper.voice.E4PaperVoicechatPlugin;
-import link.e4paper.voice.RelayVoicechatSocket;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -10,14 +7,16 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 
 public final class E4PaperPlugin extends JavaPlugin implements PluginMessageListener {
     public static final String VOICE_CHANNEL = "e4paper:voice";
     private RelaySession relaySession;
-    private E4PaperVoicechatPlugin voicechatPlugin;
-    private volatile RelayVoicechatSocket voicechatSocket;
+    // Keep optional SVC API types out of this class's signatures so e4paper
+    // still loads normally when Simple Voice Chat is not installed.
+    private Object voicechatPlugin;
+    private volatile Object voicechatSocket;
 
     @Override
     public void onEnable() {
@@ -31,12 +30,7 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
             getLogger().warning("offline-mode.enabled is set, but Paper is still in online mode. Set online-mode=false in server.properties and restart; Bukkit cannot toggle authentication at runtime.");
         }
 
-        if (getServer().getServicesManager().load(BukkitVoicechatService.class) != null) {
-            voicechatPlugin = new E4PaperVoicechatPlugin(this);
-            voicechatPlugin.registerWithVoicechat();
-        } else {
-            getLogger().info("Simple Voice Chat was not detected. Install its Paper plugin to enable relayed voice.");
-        }
+        registerOptionalVoicechatIntegration();
 
         if (getConfig().getBoolean("host-enabled", true)
                 && getConfig().getBoolean("auto-start", true)) {
@@ -44,9 +38,31 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         }
     }
 
+    private void registerOptionalVoicechatIntegration() {
+        try {
+            Class.forName("de.maxhenkel.voicechat.api.BukkitVoicechatService", false, getClass().getClassLoader());
+            Class<?> integrationType = Class.forName("link.e4paper.voice.E4PaperVoicechatPlugin", true, getClass().getClassLoader());
+            Object integration = integrationType.getConstructor(E4PaperPlugin.class).newInstance(this);
+            integrationType.getMethod("registerWithVoicechat").invoke(integration);
+            voicechatPlugin = integration;
+        } catch (ClassNotFoundException missing) {
+            getLogger().info("Simple Voice Chat was not detected. Install its Paper plugin to enable relayed voice.");
+        } catch (ReflectiveOperationException error) {
+            getLogger().warning("Could not initialize Simple Voice Chat integration: " + error.getMessage());
+        }
+    }
+
     @Override
     public void onDisable() {
-        if (voicechatPlugin != null) voicechatPlugin.shutdown();
+        Object integration = voicechatPlugin;
+        voicechatPlugin = null;
+        if (integration != null) {
+            try {
+                integration.getClass().getMethod("shutdown").invoke(integration);
+            } catch (ReflectiveOperationException error) {
+                getLogger().warning("Could not shut down SVC integration cleanly: " + error.getMessage());
+            }
+        }
         voicechatSocket = null;
         getServer().getMessenger().unregisterIncomingPluginChannel(this, VOICE_CHANNEL, this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this, VOICE_CHANNEL);
@@ -61,8 +77,15 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         int length = readVarInt(message, cursor);
         if (length < 1 || length > 8192 || cursor[0] + length != message.length) return;
         byte[] payload = Arrays.copyOfRange(message, cursor[0], cursor[0] + length);
-        RelayVoicechatSocket socket = voicechatSocket;
-        if (socket != null && payload[0] == 1) socket.receive(player, payload);
+        Object socket = voicechatSocket;
+        if (socket != null && payload[0] == 1) {
+            try {
+                Method receive = socket.getClass().getMethod("receive", Player.class, byte[].class);
+                receive.invoke(socket, player, payload);
+            } catch (ReflectiveOperationException error) {
+                getLogger().fine("Could not pass relayed voice packet to SVC: " + error.getMessage());
+            }
+        }
     }
 
     private static int readVarInt(byte[] bytes, int[] cursor) {
@@ -77,11 +100,11 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         return -1;
     }
 
-    public void setVoicechatSocket(RelayVoicechatSocket socket) {
+    public void setVoicechatSocket(Object socket) {
         voicechatSocket = socket;
     }
 
-    public void clearVoicechatSocket(RelayVoicechatSocket socket) {
+    public void clearVoicechatSocket(Object socket) {
         if (voicechatSocket == socket) voicechatSocket = null;
     }
 
