@@ -4,7 +4,7 @@ main: link.e4paper.E4PaperPlugin
 api-version: '1.21.11'
 description: e4all relay hosting port for Paper, with Simple Voice Chat relay support.
 author: meowmeowz2
-softdepend: [voicechat]
+depend: [voicechat]
 commands:
   e4paper:
     description: Manage the e4paper relay tunnel.
