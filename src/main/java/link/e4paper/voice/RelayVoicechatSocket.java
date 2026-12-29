@@ -6,6 +6,7 @@ import link.e4paper.E4PaperPlugin;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.SocketAddress;
 import java.util.UUID;
@@ -14,9 +15,9 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Replaces SVC's UDP socket on Paper. Voice packets are carried over the
- * authenticated Minecraft plugin-message connection, which itself travels
- * through e4paper's existing QUIC relay stream.
+ * Replaces SVC's UDP socket on Paper. Voice packets travel over the
+ * authenticated Minecraft plugin-message connection, which is carried by
+ * e4paper's existing QUIC relay stream.
  */
 public final class RelayVoicechatSocket implements VoicechatSocket {
     private static final int MAX_QUEUE = 512;
@@ -41,10 +42,10 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
     }
 
     /** Called by the plugin-message listener on the Paper server thread. */
-    public void receive(Player player, byte[] message) {
-        if (closed.get() || message.length < 2 || message[0] != CLIENT_TO_SERVER) return;
-        byte[] data = java.util.Arrays.copyOfRange(message, 1, message.length);
-        if (data.length == 0 || data.length > 8192) return;
+    public void receive(Player player, byte[] payload) {
+        if (closed.get() || payload.length < 2 || payload[0] != CLIENT_TO_SERVER) return;
+        byte[] data = java.util.Arrays.copyOfRange(payload, 1, payload.length);
+        if (data.length == 0 || data.length > 8191) return;
         incoming.offer(new Packet(data, System.currentTimeMillis(), new RelayPlayerAddress(player.getUniqueId())));
     }
 
@@ -58,11 +59,12 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
     @Override
     public void send(byte[] data, SocketAddress address) {
         if (closed.get() || !(address instanceof RelayPlayerAddress playerAddress)) return;
-        if (data == null || data.length == 0 || data.length > 8192) return;
+        if (data == null || data.length == 0 || data.length > 8191) return;
+        byte[] body = new byte[data.length + 1];
+        body[0] = SERVER_TO_CLIENT;
+        System.arraycopy(data, 0, body, 1, data.length);
+        byte[] message = withVarIntLength(body);
         UUID playerId = playerAddress.playerId();
-        byte[] message = new byte[data.length + 1];
-        message[0] = SERVER_TO_CLIENT;
-        System.arraycopy(data, 0, message, 1, data.length);
         Runnable send = () -> {
             Player player = Bukkit.getPlayer(playerId);
             if (player != null && player.isOnline()) {
@@ -73,10 +75,19 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
         else Bukkit.getScheduler().runTask(plugin, send);
     }
 
-    @Override
-    public int getLocalPort() {
-        return localPort;
+    private static byte[] withVarIntLength(byte[] body) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(body.length + 5);
+        int value = body.length;
+        while ((value & ~0x7f) != 0) {
+            out.write((value & 0x7f) | 0x80);
+            value >>>= 7;
+        }
+        out.write(value);
+        out.writeBytes(body);
+        return out.toByteArray();
     }
+
+    @Override public int getLocalPort() { return localPort; }
 
     @Override
     public void close() {
@@ -86,10 +97,7 @@ public final class RelayVoicechatSocket implements VoicechatSocket {
         incoming.offer(POISON);
     }
 
-    @Override
-    public boolean isClosed() {
-        return closed.get();
-    }
+    @Override public boolean isClosed() { return closed.get(); }
 
     private record Packet(byte[] data, long timestamp, SocketAddress address) implements RawUdpPacket {
         @Override public byte[] getData() { return data; }
