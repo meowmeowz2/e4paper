@@ -1,6 +1,7 @@
 package link.e4paper.fabric.voice;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 public final class PayloadRegistration {
@@ -16,10 +17,14 @@ public final class PayloadRegistration {
         ClientPlayNetworking.registerGlobalReceiver(VoicePayload.TYPE, (payload, context) -> {
             byte[] data = payload.data();
             context.client().execute(() -> {
-                if (data.length > 1 && data[0] == 2) {
+                if (data.length == 1 && data[0] == 3) {
+                    E4PaperVoicechatClientPlugin.markRelayServer();
+                } else if (data.length > 1 && data[0] == 2) {
                     E4PaperVoicechatClientPlugin.deliver(java.util.Arrays.copyOfRange(data, 1, data.length));
                 }
             });
         });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                E4PaperVoicechatClientPlugin.resetRelayServer());
     }
 }
