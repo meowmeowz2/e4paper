@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "e4paper_svc",
+  "version": "${version}",
+  "name": "e4paper Simple Voice Chat",
+  "description": "Routes Simple Voice Chat packets through an e4paper relay connection.",
+  "authors": ["meowmeowz2"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "voicechat": [
+      "link.e4paper.fabric.voice.E4PaperVoicechatClientPlugin"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~${minecraft_version}",
+    "voicechat": ">=${minecraft_version}-${voicechat_api_version}"
+  },
+  "suggests": {
+    "fabric-api": "*"
+  }
+}
