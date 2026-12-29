@@ -1,49 +1,40 @@
 # e4paper
 
-**e4all 2.6.1-beta, ported to Paper 1.21.11.**
+A Paper 1.21.11 plugin that hosts a Minecraft server through the e4mc relay.
 
-A dedicated-server plugin based on the relay-hosting portion of e4all. It connects Paper to the e4mc relay and forwards incoming relay streams to the server's local TCP listener.
+## Simple Voice Chat relay support
 
-## Deliberate scope
+This branch adds an optional Simple Voice Chat integration:
 
-- **Relay-only.** No Iroh, Dialtone, direct peer-to-peer connections, or P2P voice transport.
-- Paper 1.21.11 / Java 21.
-- Normal Minecraft TCP gameplay through a QUIC stream bridge; players do not need a client mod for ordinary gameplay.
+- The Paper server runs **e4paper** and the **Simple Voice Chat Paper plugin**.
+- Each player using relayed voice runs **Simple Voice Chat for Fabric 1.21.11** and the **e4paper-svc Fabric client mod for 1.21.11**.
+- e4paper carries voice packets over the player's authenticated Minecraft connection. That connection is already transported through the e4paper QUIC relay, so the server does not need a publicly reachable SVC UDP port.
+- Players without the e4paper-svc client mod can still join for normal Minecraft gameplay, but their voice chat continues to use SVC's normal UDP transport.
 
-## Current implementation status
-
-- [x] Gradle/Paper plugin scaffold.
-- [x] /e4paper start, /e4paper stop, and /e4paper status.
-- [x] e4mc broker lookup and QUIC relay connection/control protocol.
-- [x] Incoming relay stream to local Paper TCP bridge.
-- [x] Public domain assignment notification.
-- [x] Async Mojang UUID lookup/cache utility.
-- [ ] Full offline-mode login integration and UUID substitution.
-- [ ] Reconnect/retry handling and robust tunnel lifecycle management.
-- [ ] End-to-end integration testing against a live e4mc relay.
-
-This is an in-progress port, not a release-ready plugin. The UUID lookup utility is not yet connected to Paper's login pipeline. Bukkit events do not let a plugin toggle online-mode at runtime or replace the login GameProfile UUID. Offline mode must currently be configured in server.properties before startup; Paper-specific login integration is still needed for UUID Fixer parity.
+The Fabric client mod is in `fabric-client/`. The Paper plugin and client mod are built by the root Gradle build. The SVC API is a compile-time dependency for the Paper plugin and a runtime mod dependency for the client development environment; it is supplied by Simple Voice Chat at runtime.
 
 ## Build
 
-Requires JDK 21 and Gradle 8.14+.
+Requires JDK 21 and Gradle 8.14.3 or newer.
 
     gradle build
 
-The shaded plugin jar is written to build/libs/.
+Artifacts:
+- Paper plugin: `build/libs/e4paper-*.jar`
+- Fabric client mod: `fabric-client/build/libs/e4paper-svc-*.jar`
 
 ## Install
 
-1. Build the plugin.
-2. Put the shaded jar in the Paper server's plugins directory.
-3. Start the server once to generate plugins/e4paper/config.yml.
-4. Configure the relay and local server address if needed.
-5. Use /e4paper status to inspect the tunnel.
+1. Put the shaded e4paper jar in the Paper server's `plugins` directory.
+2. Install the Simple Voice Chat Paper plugin in the same `plugins` directory.
+3. Start the server and configure e4paper as usual.
+4. For each player who wants voice through the relay, install Simple Voice Chat for Fabric 1.21.11 and the e4paper-svc Fabric mod in the client's `mods` directory.
+5. Restart/reconnect after installing the mods.
 
-Hosting can be disabled with host-enabled: false, and automatic startup can be disabled with auto-start: false.
+No separate voice bridge plugin is required.
 
-## Upstream
+## Voice transport notes
 
-Based on e4all 2.6.1-beta at commit 5ad565dfb3c78abbefae828ee6acca21b92755b7.
+The integration replaces Simple Voice Chat's socket implementations on supported endpoints. It uses the Minecraft plugin-message channel `e4paper:voice`, with the authenticated player connection as the carrier. The server maps each incoming packet to the sending player's UUID and routes outgoing packets back to that player. Packet queues are bounded and malformed/oversized payloads are ignored.
 
-The upstream e4all project is MIT-licensed. e4paper's port-specific code is also released under the MIT License.
+This is an initial implementation. It still needs an end-to-end test with a live Paper server, Simple Voice Chat, and two clients connected through an actual e4mc relay. Until that test passes, treat the SVC feature as experimental.
