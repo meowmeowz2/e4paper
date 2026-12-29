@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 public final class E4PaperVoicechatClientPlugin implements VoicechatPlugin {
     private static volatile RelayClientVoicechatSocket activeSocket;
+    private static volatile boolean relayServer;
 
     @Override
     public String getPluginId() {
@@ -22,14 +23,26 @@ public final class E4PaperVoicechatClientPlugin implements VoicechatPlugin {
     @Override
     public void registerEvents(EventRegistration registration) {
         registration.registerEvent(ClientVoicechatInitializationEvent.class, event -> {
-            // Paper advertises this plugin channel only when e4paper is installed.
-            // Otherwise leave SVC's normal UDP socket untouched.
-            if (ClientPlayNetworking.canSend(VoicePayload.TYPE.id())) {
+            // Do not replace SVC's normal UDP socket on direct connections.
+            // The server sends this marker only to connections forwarded by
+            // e4paper's local QUIC-to-TCP bridge.
+            if (relayServer && ClientPlayNetworking.canSend(VoicePayload.TYPE.id())) {
                 RelayClientVoicechatSocket socket = new RelayClientVoicechatSocket();
                 activeSocket = socket;
                 event.setSocketImplementation(socket);
             }
         });
+    }
+
+    static void markRelayServer() {
+        relayServer = true;
+    }
+
+    static void resetRelayServer() {
+        relayServer = false;
+        RelayClientVoicechatSocket socket = activeSocket;
+        activeSocket = null;
+        if (socket != null) socket.close();
     }
 
     static void deliver(byte[] data) {
