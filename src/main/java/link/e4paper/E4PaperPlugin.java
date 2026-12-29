@@ -5,6 +5,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
@@ -68,16 +69,15 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
      * direct connections arrive from a remote address. Only advertise relay
      * voice transport to the former.
      */
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         if (!isLocalConnection(player)) return;
 
-        Bukkit.getScheduler().runTaskLater(this, () -> {
-            if (!player.isOnline()) return;
-            player.sendPluginMessage(this, VOICE_CHANNEL, withVarIntLength(new byte[]{RELAY_HANDSHAKE}));
-            getLogger().fine("Advertised e4paper voice relay transport to " + player.getName() + ".");
-        }, 2L);
+        // Send before SVC's normal-priority join handler advertises voice
+        // initialization, so the client knows which socket to select.
+        player.sendPluginMessage(this, VOICE_CHANNEL, withVarIntLength(new byte[]{RELAY_HANDSHAKE}));
+        getLogger().fine("Advertised e4paper voice relay transport to " + player.getName() + ".");
     }
 
     private boolean isLocalConnection(Player player) {
