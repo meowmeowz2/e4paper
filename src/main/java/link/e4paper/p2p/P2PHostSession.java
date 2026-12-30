@@ -161,13 +161,13 @@ public final class P2PHostSession {
                     if (bytes == null || bytes.length == 0) {
                         throw new java.io.EOFException("e4all Iroh stream reached EOF");
                     }
-                    out.write(bytes);
-                    out.flush();
                     long total = toMinecraftBytes.addAndGet(bytes.length);
                     if (total == bytes.length) {
                         plugin.getLogger().info("P2P bridge received its first " + bytes.length
-                                + " bytes from e4all for Paper.");
+                                + " bytes from e4all for Paper; first bytes (hex): " + hexPrefix(bytes, 64));
                     }
+                    out.write(bytes);
+                    out.flush();
                 }
             } catch (Throwable error) {
                 if (running.get() && !bridgeClosed.get()) {
@@ -189,13 +189,14 @@ public final class P2PHostSession {
                         throw new java.io.EOFException("Paper TCP connection reached EOF");
                     }
                     if (count == 0) continue;
-                    stream.write(java.util.Arrays.copyOf(buffer, count), count)
-                            .get(60, TimeUnit.SECONDS);
                     long total = fromMinecraftBytes.addAndGet(count);
                     if (total == count) {
+                        byte[] firstBytes = java.util.Arrays.copyOf(buffer, count);
                         plugin.getLogger().info("P2P bridge forwarded its first " + count
-                                + " bytes from Paper to e4all.");
+                                + " bytes from Paper to e4all; first bytes (hex): " + hexPrefix(firstBytes, 64));
                     }
+                    stream.write(java.util.Arrays.copyOf(buffer, count), count)
+                            .get(60, TimeUnit.SECONDS);
                 }
             } catch (Throwable error) {
                 if (running.get() && !bridgeClosed.get()) {
@@ -211,6 +212,17 @@ public final class P2PHostSession {
         fromMinecraft.setDaemon(true);
         toMinecraft.start();
         fromMinecraft.start();
+    }
+
+    private static String hexPrefix(byte[] bytes, int maxBytes) {
+        int length = Math.min(bytes.length, maxBytes);
+        StringBuilder hex = new StringBuilder(length * 3);
+        for (int i = 0; i < length; i++) {
+            if (i > 0) hex.append(' ');
+            hex.append(String.format("%02X", bytes[i] & 0xff));
+        }
+        if (bytes.length > length) hex.append(" ...");
+        return hex.toString();
     }
 
     private static String describe(Throwable error) {
