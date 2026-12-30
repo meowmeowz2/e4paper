@@ -19,6 +19,12 @@ Players connect with the **actual e4all Fabric mod** for Minecraft 1.21.11. This
 
 The current P2P implementation is an initial interoperability layer. It still needs a live end-to-end test with e4all 3.x clients and a Paper 1.21.11 server. STUN candidate discovery is not implemented yet.
 
+## Premium authentication compatibility
+
+For LibreLogin premium autologin / other online-mode encryption handshakes, set `network-compression-threshold=-1` in the Paper server's `server.properties`, then fully restart Paper. e4all Dialtone does not support Minecraft compression, and Minecraft enables compression after the encryption handshake, when packet contents are no longer inspectable by the bridge. The P2P bridge now passes the encrypted stream through unchanged after the client's Login Encryption Response. This setting disables Minecraft packet compression server-wide, including for non-P2P players.
+
+Keep Paper in offline mode when using LibreLogin; do not enable Paper online-mode as a workaround.
+
 ## Build
 
 Requires JDK 21 and Gradle 9.2.1 or newer.
