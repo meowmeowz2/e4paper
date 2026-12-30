@@ -1,6 +1,7 @@
 package link.e4paper;
 
 import link.e4paper.p2p.P2PHostSession;
+import link.e4paper.p2p.ShortInviteManager;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -25,6 +26,7 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
     private static final byte P2P_HANDSHAKE = 3;
     private final AtomicLong receivedP2PPackets = new AtomicLong();
     private volatile P2PHostSession p2pSession;
+    private volatile ShortInviteManager shortInviteManager;
     private Object voicechatPlugin;
     private volatile Object voicechatSocket;
 
@@ -35,6 +37,7 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         getServer().getMessenger().registerOutgoingPluginChannel(this, VOICE_CHANNEL);
         getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("e4paper P2P host loaded. Client compatibility target: e4all Fabric 1.21.11.");
+        shortInviteManager = new ShortInviteManager(this);
         getLogger().info("SVC packets from e4all P2P clients use authenticated Minecraft plugin messages over the Iroh tunnel.");
         registerOptionalVoicechatIntegration();
         if (getConfig().getBoolean("host-enabled", true)
@@ -97,6 +100,9 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
             catch (ReflectiveOperationException error) { getLogger().warning("Could not shut down SVC integration cleanly: " + error.getMessage()); }
         }
         voicechatSocket = null;
+        ShortInviteManager inviteManager = shortInviteManager;
+        shortInviteManager = null;
+        if (inviteManager != null) inviteManager.shutdown();
         getServer().getMessenger().unregisterIncomingPluginChannel(this, VOICE_CHANNEL, this);
         getServer().getMessenger().unregisterOutgoingPluginChannel(this, VOICE_CHANNEL);
         stopP2P();
@@ -156,8 +162,12 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         if (code == null || code.isBlank()) return;
         Bukkit.getScheduler().runTask(this, () -> {
             if (!isEnabled()) return;
-            getLogger().info("e4all P2P connection code: " + code);
-            Bukkit.broadcastMessage("e4paper P2P address: " + code);
+            getLogger().info("e4all P2P long connection code: " + code);
+            Bukkit.broadcastMessage("e4paper P2P long connection code: " + code);
+            ShortInviteManager inviteManager = shortInviteManager;
+            if (inviteManager != null && getConfig().getBoolean("short-codes-enabled", true)) {
+                inviteManager.publish(code);
+            }
         });
     }
 
@@ -201,7 +211,11 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
                 sender.sendMessage("e4paper: P2P host is stopped.");
             } else {
                 sender.sendMessage("e4paper: P2P host is running.");
-                if (current.connectionCode() != null) sender.sendMessage("Join code: " + current.connectionCode());
+                if (current.connectionCode() != null) sender.sendMessage("Long connection code: " + current.connectionCode());
+                ShortInviteManager inviteManager = shortInviteManager;
+                if (inviteManager != null && inviteManager.code() != null) {
+                    sender.sendMessage("30-day short join code: " + inviteManager.code());
+                }
             }
             return true;
         }
@@ -211,11 +225,19 @@ public final class E4PaperPlugin extends JavaPlugin implements PluginMessageList
         }
         switch (args[0].toLowerCase()) {
             case "start" -> startP2P(sender);
+            case "code", "invite" -> {
+                ShortInviteManager inviteManager = shortInviteManager;
+                if (inviteManager != null && inviteManager.code() != null) {
+                    sender.sendMessage("30-day short join code: " + inviteManager.code());
+                } else {
+                    sender.sendMessage("e4paper: short join code is not ready yet; use the long connection code for now.");
+                }
+            }
             case "stop" -> {
                 stopP2P();
                 sender.sendMessage("e4paper: stopping P2P host.");
             }
-            default -> sender.sendMessage("Usage: /e4paper <start|stop|status>");
+            default -> sender.sendMessage("Usage: /e4paper <start|stop|status|code>");
         }
         return true;
     }
