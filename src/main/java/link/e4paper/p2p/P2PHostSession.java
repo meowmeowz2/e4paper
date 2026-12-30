@@ -139,6 +139,7 @@ public final class P2PHostSession {
     private void bridge(Stream stream, Connection connection) {
         Socket socket = new Socket();
         AtomicBoolean bridgeClosed = new AtomicBoolean();
+        MinecraftCompressionBridge compressionBridge = new MinecraftCompressionBridge();
         java.util.concurrent.atomic.AtomicLong toMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
         java.util.concurrent.atomic.AtomicLong fromMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -166,8 +167,11 @@ public final class P2PHostSession {
                         plugin.getLogger().info("P2P bridge received its first " + bytes.length
                                 + " bytes from e4all for Paper; first bytes (hex): " + hexPrefix(bytes, 64));
                     }
-                    out.write(bytes);
-                    out.flush();
+                    byte[] adapted = compressionBridge.fromClient(bytes);
+                    if (adapted.length > 0) {
+                        out.write(adapted);
+                        out.flush();
+                    }
                 }
             } catch (Throwable error) {
                 if (running.get() && !bridgeClosed.get()) {
@@ -195,8 +199,11 @@ public final class P2PHostSession {
                         plugin.getLogger().info("P2P bridge forwarded its first " + count
                                 + " bytes from Paper to e4all; first bytes (hex): " + hexPrefix(firstBytes, 64));
                     }
-                    stream.write(java.util.Arrays.copyOf(buffer, count), count)
-                            .get(60, TimeUnit.SECONDS);
+                    byte[] incoming = java.util.Arrays.copyOf(buffer, count);
+                    byte[] adapted = compressionBridge.fromServer(incoming);
+                    if (adapted.length > 0) {
+                        stream.write(adapted, adapted.length).get(60, TimeUnit.SECONDS);
+                    }
                 }
             } catch (Throwable error) {
                 if (running.get() && !bridgeClosed.get()) {
