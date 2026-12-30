@@ -60,3 +60,81 @@ shadowJar {
 build {
     dependsOn shadowJar
 }
+
+
+// e4all's direct-only Iroh transport. The pinned native release is downloaded
+// at build time and SHA-256 verified before it is included in the plugin jar.
+def p2pNativeLock = file("gradle/p2p-natives.lock")
+def p2pNativeResources = layout.buildDirectory.dir("generated/p2p-natives/resources")
+def p2pNativePlatforms = [
+    "windows-x64": "dll",
+    "windows-aarch64": "dll",
+    "linux-x64": "so",
+    "linux-aarch64": "so",
+    "macos-x64": "dylib",
+    "macos-aarch64": "dylib"
+]
+
+tasks.register("stageP2PNatives") {
+    group = "build"
+    description = "Downloads and verifies the pinned e4all Iroh native libraries."
+    inputs.file(p2pNativeLock)
+    outputs.dir(p2pNativeResources)
+
+    doLast {
+        def lock = new Properties()
+        p2pNativeLock.withInputStream { lock.load(it) }
+        def version = lock.getProperty("version")
+        if (!version) throw new GradleException("Missing e4all native version in gradle/p2p-natives.lock")
+
+        def root = p2pNativeResources.get().asFile
+        delete(root)
+        def nativeDir = new File(root, "assets/e4paper/natives")
+        nativeDir.mkdirs()
+        def cache = new File(gradle.gradleUserHomeDir, "caches/e4paper-p2p-natives/" + version)
+        cache.mkdirs()
+
+        p2pNativePlatforms.each { platform, extension ->
+            def expected = lock.getProperty(platform)
+            if (!expected || !(expected ==~ /[0-9a-f]{64}/)) {
+                throw new GradleException("Missing SHA-256 for e4all native platform " + platform)
+            }
+            def filename = "e4all-native-${version}-${platform}.${extension}"
+            def cached = new File(cache, filename)
+            def digestFile = { File source ->
+                def digest = java.security.MessageDigest.getInstance("SHA-256")
+                source.withInputStream { stream ->
+                    byte[] buffer = new byte[65536]
+                    int count
+                    while ((count = stream.read(buffer)) > 0) digest.update(buffer, 0, count)
+                }
+                digest.digest().encodeHex().toString()
+            }
+            if (!cached.isFile() || digestFile(cached) != expected) {
+                if (gradle.startParameter.offline) {
+                    throw new GradleException("Missing verified native " + filename + " while Gradle is offline")
+                }
+                def url = "https://github.com/Synquox/e4all-natives/releases/download/natives-${version}/${filename}"
+                def temp = File.createTempFile("e4paper-native-", ".part", cache)
+                try {
+                    url.toURL().withInputStream { input ->
+                        temp.withOutputStream { output -> output << input }
+                    }
+                    if (digestFile(temp) != expected) {
+                        throw new GradleException("SHA-256 mismatch for " + filename)
+                    }
+                    java.nio.file.Files.move(temp.toPath(), cached.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    temp.delete()
+                }
+            }
+            if (digestFile(cached) != expected) throw new GradleException("Cached native checksum mismatch: " + filename)
+            java.nio.file.Files.copy(cached.toPath(), new File(nativeDir, platform + "." + extension).toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+sourceSets.main.resources.srcDir(p2pNativeResources)
+tasks.named("processResources").configure { dependsOn("stageP2PNatives") }
