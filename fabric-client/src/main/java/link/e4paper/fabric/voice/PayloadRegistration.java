@@ -3,8 +3,11 @@ package link.e4paper.fabric.voice;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class PayloadRegistration {
+    private static final Logger LOGGER = LoggerFactory.getLogger("e4paper-svc");
     private static boolean registered;
 
     private PayloadRegistration() {}
@@ -24,7 +27,7 @@ public final class PayloadRegistration {
                 }
             });
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                E4PaperVoicechatClientPlugin.resetRelayServer());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> E4PaperVoicechatClientPlugin.resetRelayServer());
+        LOGGER.info("Registered e4paper SVC plugin-message payload receiver.");
     }
 }
