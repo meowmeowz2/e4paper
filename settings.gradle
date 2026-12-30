@@ -6,4 +6,3 @@ pluginManagement {
     }
 }
 rootProject.name = 'e4paper'
-include ':fabric-client'
