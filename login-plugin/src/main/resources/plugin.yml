@@ -1,0 +1,26 @@
+name: E4PaperLogin
+version: '1.0.0'
+main: link.e4paperlogin.E4PaperLogin
+api-version: '1.21.11'
+description: Standalone password authentication for offline-mode Paper servers.
+author: meowmeowz2
+commands:
+  register:
+    description: Create your password-protected account.
+    usage: /register <password> <password>
+    aliases: [reg]
+  login:
+    description: Authenticate your account.
+    usage: /login <password>
+    aliases: [l]
+  changepassword:
+    description: Change your account password.
+    usage: /changepassword <old> <new>
+    aliases: [changepass]
+  logout:
+    description: Lock your current session.
+    usage: /logout
+permissions:
+  e4paperlogin.admin:
+    description: Manage login sessions.
+    default: op
