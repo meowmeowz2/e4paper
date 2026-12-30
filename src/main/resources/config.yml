@@ -6,3 +6,6 @@ auto-start: true
 local-host: 127.0.0.1
 # 0 means use the port configured in server.properties.
 local-port: 0
+
+# Simple Voice Chat uses the P2P Minecraft connection for e4all clients.
+# Ordinary SVC clients continue to use UDP as usual.
