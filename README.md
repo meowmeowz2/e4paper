@@ -1,17 +1,20 @@
-# e4paper
+# e4paper P2P
 
-A Paper 1.21.11 plugin that hosts a Minecraft server through the e4mc relay.
+A Paper 1.21.11 plugin implementing the host side of e4all's direct P2P transport.
 
-## Simple Voice Chat relay support
+## Client compatibility
 
-This branch adds an optional Simple Voice Chat integration:
+Players connect with the **actual e4all Fabric mod** for Minecraft 1.21.11. This branch does not provide a custom client mod and does not implement the e4mc relay transport.
 
-- The Paper server runs **e4paper** and the **Simple Voice Chat Paper plugin**.
-- Each player using relayed voice runs **Simple Voice Chat for Fabric 1.21.11** and the **e4paper-svc Fabric client mod for 1.21.11**.
-- e4paper carries voice packets over the player's authenticated Minecraft connection. That connection is already transported through the e4paper QUIC relay, so the server does not need a publicly reachable SVC UDP port.
-- Players without the e4paper-svc client mod can still join for normal Minecraft gameplay. Their voice chat uses SVC's normal UDP transport, which still needs to be reachable from those clients.
+## Current implementation
 
-The Fabric client mod is in `fabric-client/`. The Paper plugin and client mod are built by the root Gradle build. The SVC API is a compile-time dependency for the Paper plugin and a runtime mod dependency for the client development environment; it is supplied by Simple Voice Chat at runtime.
+- Uses the e4all Iroh native transport and the same game ALPN, `e4mc-dialtone`.
+- Creates a direct-only Iroh endpoint (relay URLs are never configured).
+- Accepts the e4all bidirectional game stream and bridges it to the existing local Paper TCP listener.
+- Publishes the endpoint ticket as a `v1_` long connection code.
+- Bundles pinned upstream e4all native binaries; Gradle verifies their SHA-256 hashes during build.
+
+The current P2P implementation is an initial interoperability layer. It still needs a live end-to-end test with e4all 3.x clients and a Paper 1.21.11 server. Short invite-code publishing, STUN candidate discovery, and the e4all P2P voice transport are not implemented yet.
 
 ## Build
 
@@ -19,22 +22,13 @@ Requires JDK 21 and Gradle 9.2.1 or newer.
 
     gradle build
 
-Artifacts:
-- Paper plugin: `build/libs/e4paper-*.jar`
-- Fabric client mod: `fabric-client/build/libs/e4paper-svc-*.jar`
+The Paper plugin jar is produced in `build/libs/`.
 
 ## Install
 
-1. Put the shaded e4paper jar in the Paper server's `plugins` directory.
-2. Install the Simple Voice Chat Paper plugin in the same `plugins` directory.
-3. Start the server and configure e4paper as usual.
-4. For each player who wants voice through the relay, install Simple Voice Chat for Fabric 1.21.11 and the e4paper-svc Fabric mod in the client's `mods` directory.
-5. Restart/reconnect after installing the mods.
+1. Put the e4paper jar in the Paper server's `plugins` directory.
+2. Start Paper 1.21.11.
+3. Install the actual e4all Fabric 1.21.11 mod on the joining clients.
+4. Use `/e4paper status` to retrieve the host's current long connection code.
 
-No separate voice bridge plugin is required.
-
-## Voice transport notes
-
-The integration installs a hybrid Simple Voice Chat server socket: regular clients continue using UDP, while e4paper-svc clients use the plugin-message relay path. The Fabric client replaces its SVC socket only when the server advertises the e4paper voice channel. It uses the Minecraft plugin-message channel `e4paper:voice`, with the authenticated player connection as the carrier. The server maps each incoming packet to the sending player's UUID and routes outgoing packets back to that player. Packet queues are bounded and malformed/oversized payloads are ignored.
-
-This is an initial implementation. It still needs an end-to-end test with a live Paper server, Simple Voice Chat, and two clients connected through an actual e4mc relay. Until that test passes, treat the SVC feature as experimental.
+Commands: `/e4paper start`, `/e4paper stop`, and `/e4paper status`.
