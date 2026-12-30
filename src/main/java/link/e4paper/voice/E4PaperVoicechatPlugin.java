@@ -29,13 +29,13 @@ public final class E4PaperVoicechatPlugin implements VoicechatPlugin {
     @Override
     public void registerEvents(EventRegistration registration) {
         registration.registerEvent(VoicechatServerStartingEvent.class, event -> {
-            RelayVoicechatSocket current = new RelayVoicechatSocket(plugin);
+            P2PVoicechatSocket current = new P2PVoicechatSocket(plugin);
             socket = current;
             event.setSocketImplementation(current);
             plugin.getLogger().info("Simple Voice Chat traffic will use the e4paper P2P tunnel.");
         });
         registration.registerEvent(VoicechatServerStoppedEvent.class, event -> {
-            RelayVoicechatSocket current = socket;
+            P2PVoicechatSocket current = socket;
             socket = null;
             if (current != null) current.close();
         });
@@ -52,7 +52,7 @@ public final class E4PaperVoicechatPlugin implements VoicechatPlugin {
     }
 
     public void shutdown() {
-        RelayVoicechatSocket current = socket;
+        P2PVoicechatSocket current = socket;
         socket = null;
         if (current != null) current.close();
     }
