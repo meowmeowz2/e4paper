@@ -17,10 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Build e4all P2P Paper plugin
+      - name: Build e4paper P2P plugin
         run: gradle build
-      - name: Upload P2P Paper plugin
+      - name: Build standalone login companion
+        run: gradle :login-plugin:build
+      - name: Upload e4paper P2P plugin
         uses: actions/upload-artifact@v4
         with:
           name: e4paper-p2p-paper
           path: build/libs/*.jar
+      - name: Upload standalone login plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: e4paper-login
+          path: login-plugin/build/libs/*.jar
