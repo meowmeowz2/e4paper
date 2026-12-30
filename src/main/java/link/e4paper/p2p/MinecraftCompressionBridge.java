@@ -29,7 +29,7 @@ final class MinecraftCompressionBridge {
         if (encryptionStarted) return bytes;
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        List<byte[]> packets = clientFrames.accept(bytes, this::isEncryptionResponse);
+        List<byte[]> packets = clientFrames.accept(bytes, this::shouldStopForEncryptionResponse);
         for (byte[] packet : packets) {
             if (!loginPhase) updateLoginPhase(packet);
             int threshold = compressionThreshold;
@@ -69,6 +69,11 @@ final class MinecraftCompressionBridge {
             writeFrame(output, plainPacket);
         }
         return output.toByteArray();
+    }
+
+    private boolean shouldStopForEncryptionResponse(byte[] packet) {
+        if (!loginPhase) updateLoginPhase(packet);
+        return isEncryptionResponse(packet);
     }
 
     private boolean isEncryptionResponse(byte[] packet) {
