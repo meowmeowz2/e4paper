@@ -1,43 +1,65 @@
-# e4paper P2P
+# e4paper P2P + E4PaperLogin
 
-A Paper 1.21.11 plugin implementing the host side of e4all's direct P2P transport.
+This branch contains two independent Paper plugins:
 
-## Client compatibility
+- **e4paper** — the e4all direct P2P host.
+- **E4PaperLogin** — a standalone password-authentication companion plugin.
 
-Players connect with the **actual e4all Fabric mod** for Minecraft 1.21.11. This branch does not provide a custom client mod and does not implement the e4mc relay transport.
+E4PaperLogin does not depend on e4paper and can be installed by itself on any compatible offline-mode Paper 1.21.11 server. It does not hook into, change, or require P2P or relay networking.
 
-## Current implementation
+## E4PaperLogin
 
-- Uses the e4all Iroh native transport and the same game ALPN, `e4mc-dialtone`.
-- Creates a direct-only Iroh endpoint (relay URLs are never configured).
-- Accepts the e4all bidirectional game stream and bridges it to the existing local Paper TCP listener.
-- Publishes the endpoint ticket as a `v1_` long connection code.
-- Creates a reusable `XXXX-XXXX` short invite through the e4all invite-code Worker, saved for up to 30 days.
-- Rebinds the saved code to the current P2P ticket after a server restart and refreshes its active lease while the host is running.
-- Stores the invite owner token in the plugin data folder so the same short code can be reused safely.
-- Bundles pinned upstream e4all native binaries; Gradle verifies their SHA-256 hashes during build.
+### Features
 
-The current P2P implementation is an initial interoperability layer. It still needs a live end-to-end test with e4all 3.x clients and a Paper 1.21.11 server. STUN candidate discovery is not implemented yet.
+- Every player registers a password with `/register <password> <password>`.
+- Returning players authenticate with `/login <password>`.
+- Players can change passwords with `/changepassword <old> <new>`.
+- Players can lock their current session with `/logout`.
+- Unauthenticated players are frozen and cannot interact, chat, use other commands, pick up or drop items, use inventories, fight, or teleport.
+- Login attempts are limited per connection; repeated failures disconnect the player.
+- Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes, never plaintext.
+- Account records are keyed by the UUID Paper supplies in offline mode.
 
-## Premium authentication compatibility
+### Existing player data
 
-For LibreLogin premium autologin / other online-mode encryption handshakes, set `network-compression-threshold=-1` in the Paper server's `server.properties`, then fully restart Paper. e4all Dialtone does not support Minecraft compression, and Minecraft enables compression after the encryption handshake, when packet contents are no longer inspectable by the bridge. The P2P bridge now passes the encrypted stream through unchanged after the client's Login Encryption Response. This setting disables Minecraft packet compression server-wide, including for non-P2P players.
+**E4PaperLogin never changes player UUIDs.** On an offline-mode server, Paper supplies the existing offline UUID for the player's exact username. The login account database uses that UUID as its key. It does not migrate, rename, copy, or overwrite world player-data files.
 
-Keep Paper in offline mode when using LibreLogin; do not enable Paper online-mode as a workaround.
+Keep the server in offline mode as before. Do not switch online-mode just to install this plugin. Back up your server before installing any authentication plugin, as you should before any server change.
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `/register <password> <password>` | Create an account |
+| `/login <password>` | Log in |
+| `/changepassword <old> <new>` | Change password |
+| `/logout` | Lock the current session |
+
+Passwords must be at least 8 characters by default. Settings and messages are configurable in `plugins/E4PaperLogin/config.yml`.
+
+Account hashes are stored in `plugins/E4PaperLogin/accounts.properties`. Back up this file; losing it means players must register again. Do not share it publicly.
+
+### Install standalone
+
+1. Download the **e4paper-login** build artifact from the GitHub Actions run for this branch.
+2. Put `e4paper-login-1.0.0.jar` in the server's `plugins` folder.
+3. Keep Paper in offline mode, as it already is for offline UUID compatibility.
+4. Start the server. Players use `/register` once, then `/login` on later joins.
+
+No e4paper P2P plugin, client mod, proxy, or relay is required.
 
 ## Build
 
 Requires JDK 21 and Gradle 9.2.1 or newer.
 
-    gradle build
+Build the P2P plugin:
+```sh
+gradle build
+```
 
-The Paper plugin jar is produced in `build/libs/`.
+Build only the standalone login plugin:
+```sh
+gradle :login-plugin:build
+```
 
-## Install
-
-1. Put the e4paper jar in the Paper server's `plugins` directory.
-2. Start Paper 1.21.11.
-3. Install the actual e4all Fabric 1.21.11 mod on the joining clients.
-4. Use `/e4paper status` to retrieve the host's current codes, or `/e4paper code` to show the short invite. The short-code service URL can be changed with `invite-code-service-url`; set it to an empty value to disable short codes.
-
-Commands: `/e4paper start`, `/e4paper stop`, and `/e4paper status`.
+The standalone login JAR is produced in `login-plugin/build/libs/`. GitHub Actions publishes it separately as the `e4paper-login` artifact.
