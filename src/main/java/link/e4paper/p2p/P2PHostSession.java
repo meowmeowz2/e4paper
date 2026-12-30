@@ -228,6 +228,12 @@ public final class P2PHostSession {
         closeQuietly(socket, stream, connection);
     }
 
+    private static void closeQuietly(Socket socket, Stream stream, Connection connection) {
+        try { socket.close(); } catch (Throwable ignored) {}
+        try { stream.close(); } catch (Throwable ignored) {}
+        try { connection.close(); } catch (Throwable ignored) {}
+    }
+
     public boolean isRunning() { return running.get(); }
     public String connectionCode() { return connectionCode; }
 
