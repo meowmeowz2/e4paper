@@ -138,53 +138,94 @@ public final class P2PHostSession {
 
     private void bridge(Stream stream, Connection connection) {
         Socket socket = new Socket();
+        AtomicBoolean bridgeClosed = new AtomicBoolean();
+        java.util.concurrent.atomic.AtomicLong toMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
+        java.util.concurrent.atomic.AtomicLong fromMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
+
         try {
             socket.connect(new InetSocketAddress(localHost, localPort), 5000);
             socket.setTcpNoDelay(true);
-            plugin.getLogger().info("Accepted an e4all P2P game connection.");
+            plugin.getLogger().info("Accepted an e4all P2P game connection; bridging to "
+                    + localHost + ":" + localPort + ".");
         } catch (Exception error) {
-            closeQuietly(socket, stream, connection);
-            plugin.getLogger().warning("Could not connect P2P stream to local Paper server: " + error.getMessage());
+            closeBridge(bridgeClosed, socket, stream, connection);
+            plugin.getLogger().warning("Could not connect P2P stream to local Paper server: " + error);
             return;
         }
 
         Thread toMinecraft = new Thread(() -> {
-            try (InputStream in = socket.getInputStream(); OutputStream out = socket.getOutputStream()) {
-                while (running.get() && !socket.isClosed()) {
+            try {
+                OutputStream out = socket.getOutputStream();
+                while (running.get() && !bridgeClosed.get()) {
                     byte[] bytes = stream.read(STREAM_CHUNK_BYTES).get(60, TimeUnit.SECONDS);
-                    if (bytes == null || bytes.length == 0) break;
+                    if (bytes == null || bytes.length == 0) {
+                        throw new java.io.EOFException("e4all Iroh stream reached EOF");
+                    }
                     out.write(bytes);
                     out.flush();
+                    long total = toMinecraftBytes.addAndGet(bytes.length);
+                    if (total == bytes.length) {
+                        plugin.getLogger().info("P2P bridge received its first " + bytes.length
+                                + " bytes from e4all for Paper.");
+                    }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable error) {
+                if (running.get() && !bridgeClosed.get()) {
+                    plugin.getLogger().warning("P2P bridge e4all-to-Paper direction stopped after "
+                            + toMinecraftBytes.get() + " bytes: " + describe(error));
+                }
             } finally {
-                closeQuietly(socket, stream, connection);
+                closeBridge(bridgeClosed, socket, stream, connection);
             }
         }, "e4paper-p2p-to-minecraft");
+
         Thread fromMinecraft = new Thread(() -> {
             byte[] buffer = new byte[STREAM_CHUNK_BYTES];
-            try (InputStream in = socket.getInputStream()) {
-                int count;
-                while (running.get() && (count = in.read(buffer)) >= 0) {
+            try {
+                InputStream in = socket.getInputStream();
+                while (running.get() && !bridgeClosed.get()) {
+                    int count = in.read(buffer);
+                    if (count < 0) {
+                        throw new java.io.EOFException("Paper TCP connection reached EOF");
+                    }
                     if (count == 0) continue;
-                    byte[] packet = java.util.Arrays.copyOf(buffer, count);
-                    stream.write(packet, packet.length).get(60, TimeUnit.SECONDS);
+                    stream.write(java.util.Arrays.copyOf(buffer, count), count)
+                            .get(60, TimeUnit.SECONDS);
+                    long total = fromMinecraftBytes.addAndGet(count);
+                    if (total == count) {
+                        plugin.getLogger().info("P2P bridge forwarded its first " + count
+                                + " bytes from Paper to e4all.");
+                    }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable error) {
+                if (running.get() && !bridgeClosed.get()) {
+                    plugin.getLogger().warning("P2P bridge Paper-to-e4all direction stopped after "
+                            + fromMinecraftBytes.get() + " bytes: " + describe(error));
+                }
             } finally {
-                closeQuietly(socket, stream, connection);
+                closeBridge(bridgeClosed, socket, stream, connection);
             }
         }, "e4paper-p2p-from-minecraft");
+
         toMinecraft.setDaemon(true);
         fromMinecraft.setDaemon(true);
         toMinecraft.start();
         fromMinecraft.start();
     }
 
-    private static void closeQuietly(Socket socket, Stream stream, Connection connection) {
-        try { socket.close(); } catch (Exception ignored) {}
-        try { stream.close(); } catch (Exception ignored) {}
-        try { connection.close(); } catch (Exception ignored) {}
+    private static String describe(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return current.getClass().getSimpleName() + (message == null ? "" : ": " + message);
+    }
+
+    private static void closeBridge(AtomicBoolean bridgeClosed, Socket socket,
+                                    Stream stream, Connection connection) {
+        if (!bridgeClosed.compareAndSet(false, true)) return;
+        closeQuietly(socket, stream, connection);
     }
 
     public boolean isRunning() { return running.get(); }
