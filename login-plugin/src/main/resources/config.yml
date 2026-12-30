@@ -1,0 +1,21 @@
+# Authentication settings
+minimum-password-length: 8
+maximum-password-length: 128
+login-timeout-seconds: 60
+maximum-login-attempts: 5
+kick-on-timeout: true
+messages:
+  register: "&aAccount registered. You are now logged in."
+  login: "&aSuccessfully logged in."
+  already-registered: "&cYou already have an account. Use /login."
+  not-registered: "&cYou do not have an account. Use /register <password> <password>."
+  incorrect-password: "&cIncorrect password."
+  password-mismatch: "&cThe passwords do not match."
+  password-length: "&cYour password must be between %min% and %max% characters."
+  already-logged-in: "&aYou are already logged in."
+  must-login: "&cPlease log in or register first."
+  changed-password: "&aYour password has been changed."
+  logged-out: "&eYou have been logged out."
+  login-prompt: "&ePlease use &f/login <password> &eor &f/register <password> <password>&e."
+  timeout: "&cYou took too long to log in."
+  too-many-attempts: "&cToo many failed login attempts."
