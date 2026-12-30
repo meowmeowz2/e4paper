@@ -2,15 +2,14 @@ name: e4paper
 version: '${version}'
 main: link.e4paper.E4PaperPlugin
 api-version: '1.21.11'
-description: e4all relay hosting port for Paper, with Simple Voice Chat relay support.
+description: Direct P2P hosting compatible with the e4all Fabric client mod.
 author: meowmeowz2
-depend: [voicechat]
 commands:
   e4paper:
-    description: Manage the e4paper relay tunnel.
+    description: Manage the e4paper P2P host.
     usage: /e4paper <start|stop|status>
     permission: e4paper.admin
 permissions:
   e4paper.admin:
-    description: Manage the e4paper tunnel.
+    description: Manage the e4paper P2P host.
     default: op
