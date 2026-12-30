@@ -1,6 +1,10 @@
 package link.e4paper.p2p;
 
 import link.e4paper.E4PaperPlugin;
+import link.e4mc.iroh.Connection;
+import link.e4mc.iroh.Endpoint;
+import link.e4mc.iroh.NativeException;
+import link.e4mc.iroh.Stream;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -49,7 +53,7 @@ public final class P2PHostSession {
         dispatcher.setDaemon(true);
         dispatcher.start();
 
-        created.watchAddress(new Resolvable<>() {
+        created.watchAddress(new link.e4mc.iroh.Resolvable<>() {
             @Override public void resolve(String ticket) { publishTicket(ticket); }
             @Override public void reject(Throwable error) {
                 plugin.getLogger().warning("e4all P2P ticket watch failed: " + error.getMessage());
