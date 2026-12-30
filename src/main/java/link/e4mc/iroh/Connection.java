@@ -1,12 +1,55 @@
 package link.e4mc.iroh;
+
 import java.util.concurrent.CompletableFuture;
+
 public final class Connection implements AutoCloseable {
-    @SuppressWarnings("unused") private long ptrIrohConnection;
+    @SuppressWarnings({"unused", "FieldMayBeFinal"})
+    private long ptrIrohConnection = 0;
+
     private Connection() {}
+
     public CompletableFuture<Stream> acceptBi() {
         CompletableFuture<Stream> future = new CompletableFuture<>();
         Native.acceptBiIrohConnection(this, new CompletableFutureResolvable<>(future));
         return future;
     }
-    @Override public void close() { Native.closeIrohConnection(this, 0, new byte[0]); }
+
+    public CompletableFuture<Stream> acceptUni() {
+        CompletableFuture<Stream> future = new CompletableFuture<>();
+        Native.acceptUniIrohConnection(this, new CompletableFutureResolvable<>(future));
+        return future;
+    }
+
+    public CompletableFuture<Stream> openBi() {
+        CompletableFuture<Stream> future = new CompletableFuture<>();
+        Native.openBiIrohConnection(this, new CompletableFutureResolvable<>(future));
+        return future;
+    }
+
+    public CompletableFuture<Stream> openUni() {
+        CompletableFuture<Stream> future = new CompletableFuture<>();
+        Native.openUniIrohConnection(this, new CompletableFutureResolvable<>(future));
+        return future;
+    }
+
+    public String peerAddress() {
+        return Native.addrIrohConnection(this);
+    }
+
+    public String debugInfo() {
+        return Native.debugInfo(this);
+    }
+
+    public byte[] exportKeyingMaterial(byte[] label, byte[] context, int length) {
+        return Native.exportKeyingMaterialIrohConnection(this, label, context, length);
+    }
+
+    public void close(long code, byte[] reason) {
+        Native.closeIrohConnection(this, code, reason);
+    }
+
+    @Override
+    public void close() {
+        close(0, new byte[0]);
+    }
 }
