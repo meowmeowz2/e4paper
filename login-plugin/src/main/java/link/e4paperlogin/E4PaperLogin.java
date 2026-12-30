@@ -3,6 +3,7 @@ package link.e4paperlogin;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -35,9 +36,19 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class E4PaperLogin extends JavaPlugin implements Listener {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
     private final Set<UUID> loggedIn = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> attempts = new ConcurrentHashMap<>();
+    private final Map<UUID, PendingInput> pending = new ConcurrentHashMap<>();
     private AccountStore store;
+
+    private enum InputStage { LOGIN, REGISTER_FIRST, REGISTER_CONFIRM, CHANGE_OLD, CHANGE_NEW }
+
+    private static final class PendingInput {
+        private InputStage stage;
+        private String firstPassword;
+        private PendingInput(InputStage stage) { this.stage = stage; }
+    }
 
     @Override
     public void onEnable() {
@@ -50,13 +61,14 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
             return;
         }
         Bukkit.getPluginManager().registerEvents(this, this);
-        getLogger().info("Standalone password login enabled. Player UUIDs are not modified.");
+        getLogger().info("Standalone password login enabled. Passwords are entered in private prompts, not command arguments.");
     }
 
     @Override
     public void onDisable() {
         loggedIn.clear();
         attempts.clear();
+        pending.clear();
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -65,6 +77,7 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
         UUID uuid = player.getUniqueId();
         loggedIn.remove(uuid);
         attempts.remove(uuid);
+        pending.remove(uuid);
         player.sendMessage(message("login-prompt"));
         int timeout = Math.max(10, getConfig().getInt("login-timeout-seconds", 60));
         Bukkit.getScheduler().runTaskLater(this, () -> {
@@ -79,15 +92,14 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
         UUID uuid = event.getPlayer().getUniqueId();
         loggedIn.remove(uuid);
         attempts.remove(uuid);
+        pending.remove(uuid);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         if (isAuthenticated(event.getPlayer()) || event.getTo() == null) return;
         Location from = event.getFrom(), to = event.getTo();
-        if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) {
-            event.setTo(from);
-        }
+        if (from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ()) event.setTo(from);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -134,7 +146,85 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
-        if (!isAuthenticated(event.getPlayer())) event.setCancelled(true);
+        Player player = event.getPlayer();
+        UUID uuid = player.getUniqueId();
+        if (isAuthenticated(player)) return;
+
+        event.setCancelled(true);
+        PendingInput input = pending.get(uuid);
+        if (input == null) return;
+
+        String supplied = PLAIN.serialize(event.message());
+        Bukkit.getScheduler().runTask(this, () -> handlePasswordInput(player, uuid, supplied));
+    }
+
+    private void handlePasswordInput(Player player, UUID uuid, String supplied) {
+        PendingInput input = pending.get(uuid);
+        if (input == null || !player.isOnline() || isAuthenticated(player)) return;
+        if (supplied.isEmpty() || supplied.length() > 128) {
+            pending.remove(uuid);
+            player.sendMessage(ChatColor.RED + "Password input was empty or too long. Start again.");
+            return;
+        }
+
+        try {
+            switch (input.stage) {
+                case LOGIN -> {
+                    pending.remove(uuid);
+                    if (store.verify(uuid, supplied.toCharArray())) {
+                        loggedIn.add(uuid);
+                        attempts.remove(uuid);
+                        player.sendMessage(message("login"));
+                    } else {
+                        int count = attempts.merge(uuid, 1, Integer::sum);
+                        int max = Math.max(1, getConfig().getInt("maximum-login-attempts", 5));
+                        if (count >= max) player.kick(message("too-many-attempts"));
+                        else player.sendMessage(message("incorrect-password"));
+                    }
+                }
+                case REGISTER_FIRST -> {
+                    if (!validLength(player, supplied)) { pending.remove(uuid); return; }
+                    input.firstPassword = supplied;
+                    input.stage = InputStage.REGISTER_CONFIRM;
+                    player.sendMessage(ChatColor.YELLOW + "Type the same password again in chat to confirm.");
+                }
+                case REGISTER_CONFIRM -> {
+                    if (!supplied.equals(input.firstPassword)) {
+                        pending.remove(uuid);
+                        player.sendMessage(message("password-mismatch"));
+                        return;
+                    }
+                    store.register(uuid, supplied.toCharArray());
+                    pending.remove(uuid);
+                    loggedIn.add(uuid);
+                    attempts.remove(uuid);
+                    player.sendMessage(message("register"));
+                }
+                case CHANGE_OLD -> {
+                    if (!store.verify(uuid, supplied.toCharArray())) {
+                        pending.remove(uuid);
+                        player.sendMessage(message("incorrect-password"));
+                        return;
+                    }
+                    input.firstPassword = supplied;
+                    input.stage = InputStage.CHANGE_NEW;
+                    player.sendMessage(ChatColor.YELLOW + "Type your new password in chat.");
+                }
+                case CHANGE_NEW -> {
+                    if (!validLength(player, supplied)) { pending.remove(uuid); return; }
+                    store.changePassword(uuid, supplied.toCharArray());
+                    pending.remove(uuid);
+                    player.sendMessage(message("changed-password"));
+                }
+            }
+        } catch (Exception error) {
+            pending.remove(uuid);
+            getLogger().severe("Authentication operation failed for " + player.getName() + ": " + error.getMessage());
+            player.sendMessage(ChatColor.RED + "Authentication operation failed. Please contact an administrator.");
+        } finally {
+            input.firstPassword = null;
+            supplied = null;
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -156,67 +246,45 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
             return true;
         }
         UUID uuid = player.getUniqueId();
+        if (args.length != 0) {
+            player.sendMessage(ChatColor.RED + "For privacy, passwords are no longer accepted as command arguments. Use the command without arguments and enter the password in chat.");
+            return true;
+        }
         return switch (command.getName().toLowerCase(java.util.Locale.ROOT)) {
-            case "register" -> register(player, uuid, args);
-            case "login" -> login(player, uuid, args);
-            case "changepassword" -> changePassword(player, uuid, args);
-            case "logout" -> logout(player, uuid, args);
+            case "register" -> beginRegister(player, uuid);
+            case "login" -> beginLogin(player, uuid);
+            case "changepassword" -> beginChangePassword(player, uuid);
+            case "logout" -> logout(player, uuid);
             default -> false;
         };
     }
 
-    private boolean register(Player player, UUID uuid, String[] args) {
+    private boolean beginRegister(Player player, UUID uuid) {
         if (loggedIn.contains(uuid)) { player.sendMessage(message("already-logged-in")); return true; }
         if (store.exists(uuid)) { player.sendMessage(message("already-registered")); return true; }
-        if (args.length != 2) { player.sendMessage(ChatColor.YELLOW + "Usage: /register <password> <password>"); return true; }
-        if (!args[0].equals(args[1])) { player.sendMessage(message("password-mismatch")); return true; }
-        if (!validLength(player, args[0])) return true;
-        try {
-            store.register(uuid, args[0].toCharArray());
-            loggedIn.add(uuid);
-            attempts.remove(uuid);
-            player.sendMessage(message("register"));
-        } catch (Exception error) {
-            getLogger().severe("Could not register " + player.getName() + ": " + error.getMessage());
-            player.sendMessage(ChatColor.RED + "Registration failed. Please contact an administrator.");
-        }
+        pending.put(uuid, new PendingInput(InputStage.REGISTER_FIRST));
+        player.sendMessage(ChatColor.YELLOW + "Type your new password in chat. It will be hidden from public chat.");
         return true;
     }
 
-    private boolean login(Player player, UUID uuid, String[] args) {
+    private boolean beginLogin(Player player, UUID uuid) {
         if (loggedIn.contains(uuid)) { player.sendMessage(message("already-logged-in")); return true; }
         if (!store.exists(uuid)) { player.sendMessage(message("not-registered")); return true; }
-        if (args.length != 1) { player.sendMessage(ChatColor.YELLOW + "Usage: /login <password>"); return true; }
-        if (store.verify(uuid, args[0].toCharArray())) {
-            loggedIn.add(uuid);
-            attempts.remove(uuid);
-            player.sendMessage(message("login"));
-        } else {
-            int count = attempts.merge(uuid, 1, Integer::sum);
-            int max = Math.max(1, getConfig().getInt("maximum-login-attempts", 5));
-            if (count >= max) player.kick(message("too-many-attempts"));
-            else player.sendMessage(message("incorrect-password"));
-        }
+        pending.put(uuid, new PendingInput(InputStage.LOGIN));
+        player.sendMessage(ChatColor.YELLOW + "Type your password in chat. It will be hidden from public chat.");
         return true;
     }
 
-    private boolean changePassword(Player player, UUID uuid, String[] args) {
+    private boolean beginChangePassword(Player player, UUID uuid) {
         if (!isAuthenticated(player)) { player.sendMessage(message("must-login")); return true; }
-        if (args.length != 2) { player.sendMessage(ChatColor.YELLOW + "Usage: /changepassword <old> <new>"); return true; }
-        if (!store.verify(uuid, args[0].toCharArray())) { player.sendMessage(message("incorrect-password")); return true; }
-        if (!validLength(player, args[1])) return true;
-        try {
-            store.changePassword(uuid, args[1].toCharArray());
-            player.sendMessage(message("changed-password"));
-        } catch (Exception error) {
-            getLogger().severe("Could not change password for " + player.getName() + ": " + error.getMessage());
-            player.sendMessage(ChatColor.RED + "Password change failed.");
-        }
+        pending.put(uuid, new PendingInput(InputStage.CHANGE_OLD));
+        player.sendMessage(ChatColor.YELLOW + "Type your current password in chat.");
         return true;
     }
 
-    private boolean logout(Player player, UUID uuid, String[] args) {
+    private boolean logout(Player player, UUID uuid) {
         if (!isAuthenticated(player)) { player.sendMessage(message("must-login")); return true; }
+        pending.remove(uuid);
         loggedIn.remove(uuid);
         player.sendMessage(message("logged-out"));
         return true;
@@ -234,15 +302,11 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
         return true;
     }
 
-    private boolean isAuthenticated(Player player) {
-        return loggedIn.contains(player.getUniqueId());
-    }
+    private boolean isAuthenticated(Player player) { return loggedIn.contains(player.getUniqueId()); }
 
     private String messageText(String key) {
         return getConfig().getString("messages." + key, "&cAuthentication required.");
     }
 
-    private Component message(String key) {
-        return LEGACY.deserialize(messageText(key));
-    }
+    private Component message(String key) { return LEGACY.deserialize(messageText(key)); }
 }
