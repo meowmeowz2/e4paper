@@ -17,15 +17,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Build Paper plugin and Fabric client mod
+      - name: Build e4all P2P Paper plugin
         run: gradle build
-      - name: Upload Paper plugin
+      - name: Upload P2P Paper plugin
         uses: actions/upload-artifact@v4
         with:
-          name: e4paper-paper
+          name: e4paper-p2p-paper
           path: build/libs/*.jar
-      - name: Upload Fabric 1.21.11 client mod
-        uses: actions/upload-artifact@v4
-        with:
-          name: e4paper-svc-fabric-1.21.11
-          path: fabric-client/build/libs/*.jar
