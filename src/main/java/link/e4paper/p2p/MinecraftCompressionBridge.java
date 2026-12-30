@@ -26,7 +26,7 @@ final class MinecraftCompressionBridge {
     private volatile boolean encryptionStarted;
     private volatile boolean encryptionPassthrough;
 
-    byte[] fromClient(byte[] bytes) throws Exception {
+    synchronized byte[] fromClient(byte[] bytes) throws Exception {
         if (encryptionPassthrough || encryptionStarted) return bytes;
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -48,8 +48,8 @@ final class MinecraftCompressionBridge {
         return output.toByteArray();
     }
 
-    byte[] fromServer(byte[] bytes) throws Exception {
-        if (encryptionStarted) return bytes;
+    synchronized byte[] fromServer(byte[] bytes) throws Exception {
+        if (encryptionPassthrough || encryptionStarted) return bytes;
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         for (byte[] packet : serverFrames.accept(bytes, ignored -> false)) {
