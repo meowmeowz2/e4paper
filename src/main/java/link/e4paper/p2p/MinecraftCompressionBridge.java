@@ -24,9 +24,10 @@ final class MinecraftCompressionBridge {
     private volatile int compressionThreshold = -1;
     private volatile boolean loginPhase;
     private volatile boolean encryptionStarted;
+    private volatile boolean encryptionPassthrough;
 
     byte[] fromClient(byte[] bytes) throws Exception {
-        if (encryptionStarted) return bytes;
+        if (encryptionPassthrough || encryptionStarted) return bytes;
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         List<byte[]> packets = clientFrames.accept(bytes, this::shouldStopForEncryptionResponse);
@@ -67,6 +68,19 @@ final class MinecraftCompressionBridge {
             int threshold = compressionThreshold;
             byte[] plainPacket = threshold < 0 ? packet : decodeCompressedPacket(packet);
             writeFrame(output, plainPacket);
+
+            // Once Paper sends the Login Encryption Request, the next client
+            // packet is the plaintext Encryption Response and the stream becomes
+            // encrypted immediately afterwards. With compression disabled (the
+            // required e4all Dialtone setting), stop parsing both directions and
+            // pass the original byte stream through. This avoids packet-boundary
+            // races when the encryption response and encrypted bytes are coalesced.
+            if (loginPhase && threshold < 0 && isEncryptionRequest(plainPacket)) {
+                encryptionPassthrough = true;
+                byte[] trailing = serverFrames.drainPending();
+                output.write(trailing);
+                break;
+            }
         }
         return output.toByteArray();
     }
@@ -74,6 +88,13 @@ final class MinecraftCompressionBridge {
     private boolean shouldStopForEncryptionResponse(byte[] packet) {
         if (!loginPhase) updateLoginPhase(packet);
         return isEncryptionResponse(packet);
+    }
+
+    private boolean isEncryptionRequest(byte[] packet) {
+        if (!loginPhase) return false;
+        VarInt id = readVarInt(packet, 0);
+        // Login clientbound packet 0x01 is Encryption Request.
+        return id != null && id.value == 1;
     }
 
     private boolean isEncryptionResponse(byte[] packet) {
