@@ -9,3 +9,8 @@ local-port: 0
 
 # Simple Voice Chat uses the P2P Minecraft connection for e4all clients.
 # Ordinary SVC clients continue to use UDP as usual.
+
+# Reusable e4all short invite codes (XXXX-XXXX), valid for up to 30 days.
+short-codes-enabled: true
+invite-code-service-url: https://e4all-invite-code-worker.e4all.workers.dev
+short-code-motd: ""
