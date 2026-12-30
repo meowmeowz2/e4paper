@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
+import java.util.function.Consumer;
 
 /**
  * Adapts Minecraft login traffic for e4all Dialtone, which intentionally
@@ -17,12 +18,21 @@ final class MinecraftCompressionBridge {
     private final FrameDecoder serverFrames = new FrameDecoder();
     private volatile int compressionThreshold = -1;
     private volatile boolean loginPhase;
+    private final Consumer<String> loginDiagnostic;
+
+    MinecraftCompressionBridge(Consumer<String> loginDiagnostic) {
+        this.loginDiagnostic = loginDiagnostic == null ? ignored -> {} : loginDiagnostic;
+    }
 
     byte[] fromClient(byte[] bytes) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         for (byte[] packet : clientFrames.accept(bytes)) {
-            if (!loginPhase) {
-                updateLoginPhase(packet);
+            boolean wasLoginPhase = loginPhase;
+            if (!loginPhase) updateLoginPhase(packet);
+            if (wasLoginPhase && loginPhase) {
+                VarInt id = readVarInt(packet, 0);
+                if (id != null) loginDiagnostic.accept("P2P login packet from e4all: id="
+                        + id.value + ", packetBytes=" + packet.length);
             }
             int threshold = compressionThreshold;
             writeFrame(output, threshold < 0 ? packet : encodeCompressedPacket(packet, threshold));
@@ -33,7 +43,14 @@ final class MinecraftCompressionBridge {
     byte[] fromServer(byte[] bytes) throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         for (byte[] packet : serverFrames.accept(bytes)) {
-            int packetId = readVarInt(packet, 0).value;
+            VarInt packetIdValue = readVarInt(packet, 0);
+            if (packetIdValue == null) throw new IllegalStateException("Empty Minecraft server packet");
+            int packetId = packetIdValue.value;
+            if (loginPhase) {
+                loginDiagnostic.accept("P2P login packet from Paper: id=" + packetId
+                        + ", packetBytes=" + packet.length);
+                if (packetId == 0) logLoginDisconnect(packet, packetIdValue.bytes);
+            }
             if (loginPhase && compressionThreshold < 0 && packetId == 3) {
                 VarInt threshold = readVarInt(packet, packetIdBytes(packet));
                 if (threshold == null || threshold.bytes == 0 || threshold.value < 0) {
@@ -48,6 +65,21 @@ final class MinecraftCompressionBridge {
             writeFrame(output, plainPacket);
         }
         return output.toByteArray();
+    }
+
+
+    private void logLoginDisconnect(byte[] packet, int packetIdBytes) {
+        try {
+            VarInt textLength = readVarInt(packet, packetIdBytes);
+            if (textLength == null || textLength.value < 0
+                    || textLength.value > packet.length - packetIdBytes - textLength.bytes) return;
+            String component = new String(packet, packetIdBytes + textLength.bytes,
+                    textLength.value, java.nio.charset.StandardCharsets.UTF_8);
+            if (component.length() > 512) component = component.substring(0, 512) + "...";
+            loginDiagnostic.accept("P2P Paper login disconnect reason: " + component);
+        } catch (Throwable ignored) {
+            // Diagnostics must never interrupt packet forwarding.
+        }
     }
 
     private void updateLoginPhase(byte[] packet) {
