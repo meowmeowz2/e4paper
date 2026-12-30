@@ -7,6 +7,7 @@ public final class Native {
         System.load(path);
     }
     private Native() {}
+    static native Object resolveDeferredInitializer(DeferredInitializer<?> deferredInitializer);
     static native void initEndpointBundle(Endpoint endpoint, byte[][] alpns, String[] relays);
     static native void freeEndpointBundle(Endpoint endpoint);
     static native Runnable pollEndpointBundle(Endpoint endpoint);
