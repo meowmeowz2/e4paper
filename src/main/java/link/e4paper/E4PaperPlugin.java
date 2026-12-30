@@ -4,24 +4,152 @@ import link.e4paper.p2p.P2PHostSession;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class E4PaperPlugin extends JavaPlugin {
+import java.io.ByteArrayOutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicLong;
+
+public final class E4PaperPlugin extends JavaPlugin implements PluginMessageListener, Listener {
+    public static final String VOICE_CHANNEL = "e4paper:voice";
+    private static final byte P2P_HANDSHAKE = 3;
+    private final AtomicLong receivedP2PPackets = new AtomicLong();
     private volatile P2PHostSession p2pSession;
+    private Object voicechatPlugin;
+    private volatile Object voicechatSocket;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        getServer().getMessenger().registerIncomingPluginChannel(this, VOICE_CHANNEL, this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, VOICE_CHANNEL);
+        getServer().getPluginManager().registerEvents(this, this);
         getLogger().info("e4paper P2P host loaded. Client compatibility target: e4all Fabric 1.21.11.");
+        getLogger().info("SVC packets from e4all P2P clients use authenticated Minecraft plugin messages over the Iroh tunnel.");
+        registerOptionalVoicechatIntegration();
         if (getConfig().getBoolean("host-enabled", true)
                 && getConfig().getBoolean("auto-start", true)) {
             Bukkit.getScheduler().runTask(this, () -> startP2P(Bukkit.getConsoleSender()));
         }
     }
 
+    private void registerOptionalVoicechatIntegration() {
+        try {
+            Class.forName("de.maxhenkel.voicechat.api.BukkitVoicechatService", false, getClass().getClassLoader());
+            Class<?> integrationType = Class.forName("link.e4paper.voice.E4PaperVoicechatPlugin", true, getClass().getClassLoader());
+            Object integration = integrationType.getConstructor(E4PaperPlugin.class).newInstance(this);
+            integrationType.getMethod("registerWithVoicechat").invoke(integration);
+            voicechatPlugin = integration;
+        } catch (ClassNotFoundException missing) {
+            getLogger().info("Simple Voice Chat was not detected. Install its Paper plugin to enable P2P voice transport.");
+        } catch (ReflectiveOperationException error) {
+            getLogger().warning("Could not initialize Simple Voice Chat integration: " + error.getMessage());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        InetSocketAddress remote = player.getAddress();
+        boolean local = isLocalConnection(player);
+        getLogger().info("P2P voice join check for " + player.getName() + ": remote=" + remote + ", local=" + local);
+        // P2PHostSession bridges the Iroh stream to the local Paper TCP listener,
+        // so remote e4all players are intentionally seen as loopback connections.
+        if (!local) return;
+        player.sendPluginMessage(this, VOICE_CHANNEL, withVarIntLength(new byte[]{P2P_HANDSHAKE}));
+        getLogger().info("Sent e4paper P2P voice handshake to " + player.getName() + ".");
+    }
+
+    private boolean isLocalConnection(Player player) {
+        InetSocketAddress remote = player.getAddress();
+        if (remote == null || remote.getAddress() == null) return false;
+        InetAddress address = remote.getAddress();
+        if (address.isLoopbackAddress()) return true;
+        try { return NetworkInterface.getByInetAddress(address) != null; }
+        catch (SocketException ignored) { return false; }
+    }
+
+    private static byte[] withVarIntLength(byte[] body) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(body.length + 5);
+        int value = body.length;
+        while ((value & ~0x7f) != 0) { out.write((value & 0x7f) | 0x80); value >>>= 7; }
+        out.write(value);
+        out.writeBytes(body);
+        return out.toByteArray();
+    }
+
     @Override
     public void onDisable() {
+        Object integration = voicechatPlugin;
+        voicechatPlugin = null;
+        if (integration != null) {
+            try { integration.getClass().getMethod("shutdown").invoke(integration); }
+            catch (ReflectiveOperationException error) { getLogger().warning("Could not shut down SVC integration cleanly: " + error.getMessage()); }
+        }
+        voicechatSocket = null;
+        getServer().getMessenger().unregisterIncomingPluginChannel(this, VOICE_CHANNEL, this);
+        getServer().getMessenger().unregisterOutgoingPluginChannel(this, VOICE_CHANNEL);
         stopP2P();
+    }
+
+    @Override
+    public void onPluginMessageReceived(String channel, Player player, byte[] message) {
+        if (!VOICE_CHANNEL.equals(channel) || message == null) return;
+        int[] cursor = {0};
+        int length = readVarInt(message, cursor);
+        if (length < 1 || length > 8192 || cursor[0] + length != message.length) {
+            getLogger().warning("Rejected malformed e4paper voice payload from " + player.getName()
+                    + ": bytes=" + message.length + ", decodedLength=" + length);
+            return;
+        }
+        byte[] payload = Arrays.copyOfRange(message, cursor[0], cursor[0] + length);
+        Object socket = voicechatSocket;
+        if (socket != null && payload[0] == 1) {
+            long count = receivedP2PPackets.incrementAndGet();
+            if (count == 1 || count % 100 == 0) {
+                getLogger().info("Received " + count + " P2P SVC client packets; latest from " + player.getName() + ".");
+            }
+            try {
+                socket.getClass().getMethod("receive", Player.class, byte[].class).invoke(socket, player, payload);
+            } catch (ReflectiveOperationException error) {
+                getLogger().warning("Could not pass P2P voice packet to SVC: " + error.getMessage());
+            }
+        } else if (payload[0] == 1) {
+            getLogger().warning("Received P2P SVC packet but the SVC socket is not active.");
+        }
+    }
+
+    private static int readVarInt(byte[] bytes, int[] cursor) {
+        int value = 0, position = 0;
+        while (cursor[0] < bytes.length && position < 35) {
+            int current = bytes[cursor[0]++] & 0xff;
+            value |= (current & 0x7f) << position;
+            if ((current & 0x80) == 0) return value;
+            position += 7;
+        }
+        return -1;
+    }
+
+    public void setVoicechatSocket(Object socket) {
+        voicechatSocket = socket;
+        getLogger().info("e4paper P2P SVC socket is active.");
+    }
+
+    public void clearVoicechatSocket(Object socket) {
+        if (voicechatSocket == socket) {
+            voicechatSocket = null;
+            getLogger().info("e4paper P2P SVC socket was closed.");
+        }
     }
 
     public void onP2PCodeAssigned(String code) {
