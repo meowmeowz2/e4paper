@@ -10,29 +10,10 @@ repositories {
     mavenCentral()
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
     maven { url = 'https://maven.is-quite.gay' }
-    maven { url = 'https://maven.maxhenkel.de/repository/public' }
 }
 
 dependencies {
     compileOnly "io.papermc.paper:paper-api:${paper_api_version}"
-    compileOnly "de.maxhenkel.voicechat:voicechat-api:${voicechat_api_version}"
-
-    implementation "com.google.code.gson:gson:2.13.2"
-    implementation "io.netty:netty-all:${netty_version}"
-    implementation("io.netty.incubator:netty-incubator-codec-classes-quic:${quic_version}") {
-        exclude group: 'io.netty'
-    }
-
-    def addNativeQuic = { String classifier ->
-        runtimeOnly("io.netty.incubator:netty-incubator-codec-native-quic:${quic_native_version}:${classifier}") {
-            exclude group: 'io.netty.incubator', module: 'netty-incubator-codec-classes-quic'
-        }
-    }
-    addNativeQuic('linux-x86_64')
-    addNativeQuic('linux-aarch_64')
-    addNativeQuic('osx-x86_64')
-    addNativeQuic('osx-aarch_64')
-    addNativeQuic('windows-x86_64')
 }
 
 java {
