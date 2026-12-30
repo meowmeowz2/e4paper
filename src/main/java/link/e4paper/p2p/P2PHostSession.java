@@ -139,8 +139,7 @@ public final class P2PHostSession {
     private void bridge(Stream stream, Connection connection) {
         Socket socket = new Socket();
         AtomicBoolean bridgeClosed = new AtomicBoolean();
-        MinecraftCompressionBridge compressionBridge = new MinecraftCompressionBridge(
-                message -> plugin.getLogger().info(message));
+        MinecraftCompressionBridge compressionBridge = new MinecraftCompressionBridge();
         java.util.concurrent.atomic.AtomicLong toMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
         java.util.concurrent.atomic.AtomicLong fromMinecraftBytes = new java.util.concurrent.atomic.AtomicLong();
 
