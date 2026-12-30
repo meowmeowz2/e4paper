@@ -39,7 +39,7 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
     private volatile DatagramSocket udpSocket;
     private volatile Thread udpReader;
 
-    public RelayVoicechatSocket(E4PaperPlugin plugin) {
+    public P2PVoicechatSocket(E4PaperPlugin plugin) {
         this.plugin = plugin;
     }
 
@@ -96,8 +96,8 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
     @Override
     public void send(byte[] data, SocketAddress address) throws Exception {
         if (closed.get() || data == null || data.length == 0 || data.length >= MAX_PACKET_SIZE) return;
-        if (address instanceof RelayPlayerAddress p2pAddress) {
-            sendToRelayPlayer(data, relayAddress.playerId());
+        if (address instanceof P2PPlayerAddress p2pAddress) {
+            sendToP2PPlayer(data, p2pAddress.playerId());
             return;
         }
         DatagramSocket socket = udpSocket;
@@ -106,7 +106,7 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
         }
     }
 
-    private void sendToRelayPlayer(byte[] data, UUID playerId) {
+    private void sendToP2PPlayer(byte[] data, UUID playerId) {
         byte[] body = new byte[data.length + 1];
         body[0] = SERVER_TO_CLIENT;
         System.arraycopy(data, 0, body, 1, data.length);
@@ -155,11 +155,11 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
         @Override public SocketAddress getSocketAddress() { return address; }
     }
 
-    public static final class RelayPlayerAddress extends SocketAddress {
+    public static final class P2PPlayerAddress extends SocketAddress {
         private static final long serialVersionUID = 1L;
         private final UUID playerId;
 
-        public RelayPlayerAddress(UUID playerId) {
+        public P2PPlayerAddress(UUID playerId) {
             this.playerId = playerId;
         }
 
@@ -169,7 +169,7 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof RelayPlayerAddress address && playerId.equals(address.playerId);
+            return other instanceof P2PPlayerAddress address && playerId.equals(address.playerId);
         }
 
         @Override
@@ -179,7 +179,7 @@ public final class P2PVoicechatSocket implements VoicechatSocket {
 
         @Override
         public String toString() {
-            return "RelayPlayerAddress[" + playerId + "]";
+            return "P2PPlayerAddress[" + playerId + "]";
         }
     }
 }
