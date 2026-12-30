@@ -226,8 +226,9 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
         int min = Math.max(8, getConfig().getInt("minimum-password-length", 8));
         int max = Math.min(128, Math.max(min, getConfig().getInt("maximum-password-length", 128)));
         if (password.length() < min || password.length() > max) {
-            player.sendMessage(message("password-length").replace("%min%", Integer.toString(min))
-                    .replace("%max%", Integer.toString(max)));
+            player.sendMessage(LEGACY.deserialize(messageText("password-length")
+                    .replace("%min%", Integer.toString(min))
+                    .replace("%max%", Integer.toString(max))));
             return false;
         }
         return true;
@@ -237,8 +238,11 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
         return loggedIn.contains(player.getUniqueId());
     }
 
+    private String messageText(String key) {
+        return getConfig().getString("messages." + key, "&cAuthentication required.");
+    }
+
     private Component message(String key) {
-        String value = getConfig().getString("messages." + key, "&cAuthentication required.");
-        return LEGACY.deserialize(value);
+        return LEGACY.deserialize(messageText(key));
     }
 }
