@@ -119,3 +119,10 @@ tasks.register("stageP2PNatives") {
 
 sourceSets.main.resources.srcDir(p2pNativeResources)
 tasks.named("processResources").configure { dependsOn("stageP2PNatives") }
+
+// The generated native resources are produced before resource processing. Keep
+// the sources archive task ordered after staging and omit platform binaries.
+tasks.named("sourcesJar").configure {
+    dependsOn("stageP2PNatives")
+    exclude("assets/e4paper/natives/**")
+}
