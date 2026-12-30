@@ -3,12 +3,18 @@ package link.e4paper.p2p;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /**
- * Adapts Minecraft login traffic for e4all Dialtone, which intentionally
- * disables Minecraft compression on its virtual connection.
+ * Adapts unencrypted Minecraft login traffic for e4all Dialtone.
+ *
+ * Premium authentication enables Minecraft stream encryption after the
+ * client sends Login Encryption Response. From that point onward packet
+ * boundaries are opaque, so the bridge must pass bytes through unchanged.
+ * For encrypted/Premium connections, the Paper compression threshold must
+ * be disabled because Dialtone does not support Minecraft compression.
  */
 final class MinecraftCompressionBridge {
     private static final int MAX_FRAME_BYTES = 8 * 1024 * 1024;
@@ -17,20 +23,35 @@ final class MinecraftCompressionBridge {
     private final FrameDecoder serverFrames = new FrameDecoder();
     private volatile int compressionThreshold = -1;
     private volatile boolean loginPhase;
+    private volatile boolean encryptionStarted;
 
     byte[] fromClient(byte[] bytes) throws Exception {
+        if (encryptionStarted) return bytes;
+
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        for (byte[] packet : clientFrames.accept(bytes)) {
+        List<byte[]> packets = clientFrames.accept(bytes, this::isEncryptionResponse);
+        for (byte[] packet : packets) {
             if (!loginPhase) updateLoginPhase(packet);
             int threshold = compressionThreshold;
             writeFrame(output, threshold < 0 ? packet : encodeCompressedPacket(packet, threshold));
+
+            // The Encryption Response itself is still plaintext. All following
+            // bytes on both directions are encrypted and must remain untouched.
+            if (isEncryptionResponse(packet)) {
+                encryptionStarted = true;
+                byte[] encryptedTail = clientFrames.drainPending();
+                output.write(encryptedTail);
+                break;
+            }
         }
         return output.toByteArray();
     }
 
     byte[] fromServer(byte[] bytes) throws Exception {
+        if (encryptionStarted) return bytes;
+
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        for (byte[] packet : serverFrames.accept(bytes)) {
+        for (byte[] packet : serverFrames.accept(bytes, ignored -> false)) {
             VarInt packetIdValue = readVarInt(packet, 0);
             if (packetIdValue == null) throw new IllegalStateException("Empty Minecraft server packet");
             int packetId = packetIdValue.value;
@@ -48,6 +69,13 @@ final class MinecraftCompressionBridge {
             writeFrame(output, plainPacket);
         }
         return output.toByteArray();
+    }
+
+    private boolean isEncryptionResponse(byte[] packet) {
+        if (!loginPhase) return false;
+        VarInt id = readVarInt(packet, 0);
+        // Login serverbound packet 0x01 is Encryption Response.
+        return id != null && id.value == 1;
     }
 
     private void updateLoginPhase(byte[] packet) {
@@ -147,7 +175,7 @@ final class MinecraftCompressionBridge {
     private static final class FrameDecoder {
         private byte[] pending = new byte[0];
 
-        synchronized List<byte[]> accept(byte[] incoming) {
+        synchronized List<byte[]> accept(byte[] incoming, Predicate<byte[]> stopAfterPacket) {
             byte[] combined = new byte[pending.length + incoming.length];
             System.arraycopy(pending, 0, combined, 0, pending.length);
             System.arraycopy(incoming, 0, combined, pending.length, incoming.length);
@@ -162,11 +190,19 @@ final class MinecraftCompressionBridge {
                 }
                 int bodyStart = offset + frameLength.bytes;
                 if (combined.length - bodyStart < frameLength.value) break;
-                packets.add(java.util.Arrays.copyOfRange(combined, bodyStart, bodyStart + frameLength.value));
+                byte[] packet = java.util.Arrays.copyOfRange(combined, bodyStart, bodyStart + frameLength.value);
+                packets.add(packet);
                 offset = bodyStart + frameLength.value;
+                if (stopAfterPacket.test(packet)) break;
             }
             pending = java.util.Arrays.copyOfRange(combined, offset, combined.length);
             return packets;
+        }
+
+        synchronized byte[] drainPending() {
+            byte[] result = pending;
+            pending = new byte[0];
+            return result;
         }
     }
 }
