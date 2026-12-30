@@ -2,8 +2,9 @@ name: e4paper
 version: '${version}'
 main: link.e4paper.E4PaperPlugin
 api-version: '1.21.11'
-description: Direct P2P hosting compatible with the e4all Fabric client mod.
+description: Direct P2P hosting compatible with e4all, with Simple Voice Chat support.
 author: meowmeowz2
+softdepend: [voicechat]
 commands:
   e4paper:
     description: Manage the e4paper P2P host.
