@@ -221,9 +221,6 @@ public final class E4PaperLogin extends JavaPlugin implements Listener {
             pending.remove(uuid);
             getLogger().severe("Authentication operation failed for " + player.getName() + ": " + error.getMessage());
             player.sendMessage(ChatColor.RED + "Authentication operation failed. Please contact an administrator.");
-        } finally {
-            input.firstPassword = null;
-            supplied = null;
         }
     }
 
