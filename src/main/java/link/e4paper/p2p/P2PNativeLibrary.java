@@ -53,7 +53,11 @@ final class P2PNativeLibrary {
         library.toFile().setReadable(true, true);
         library.toFile().setExecutable(true, true);
         System.setProperty("link.e4paper.p2p.native_path", library.toAbsolutePath().toString());
-        System.load(library.toAbsolutePath().toString());
+        try {
+            Class.forName("link.e4mc.iroh.Native", true, plugin.getClass().getClassLoader());
+        } catch (ClassNotFoundException error) {
+            throw new IOException("e4all Iroh JNI wrapper is missing", error);
+        }
         plugin.getLogger().info("Loaded e4all Iroh native library for " + platform + ".");
     }
 }
