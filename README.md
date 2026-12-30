@@ -11,9 +11,9 @@ E4PaperLogin does not depend on e4paper and can be installed by itself on any co
 
 ### Features
 
-- Every player registers a password with `/register <password> <password>`.
-- Returning players authenticate with `/login <password>`.
-- Players can change passwords with `/changepassword <old> <new>`.
+- Players start registration with `/register`, then enter and confirm their password in private chat prompts.
+- Returning players use `/login`, then enter their password in a private chat prompt.
+- Players can change passwords with `/changepassword`, then enter the current and new passwords in private chat prompts.
 - Players can lock their current session with `/logout`.
 - Unauthenticated players are frozen and cannot interact, chat, use other commands, pick up or drop items, use inventories, fight, or teleport.
 - Login attempts are limited per connection; repeated failures disconnect the player.
@@ -30,12 +30,12 @@ Keep the server in offline mode as before. Do not switch online-mode just to ins
 
 | Command | Purpose |
 | --- | --- |
-| `/register <password> <password>` | Create an account |
-| `/login <password>` | Log in |
-| `/changepassword <old> <new>` | Change password |
+| `/register` | Start account registration; enter the password in private prompts |
+| `/login` | Start login; enter the password in a private prompt |
+| `/changepassword` | Change password through private prompts |
 | `/logout` | Lock the current session |
 
-Passwords must be at least 8 characters by default. Settings and messages are configurable in `plugins/E4PaperLogin/config.yml`.
+Passwords are never passed as command arguments, so the password itself is not included in the slash-command text. Password chat messages are cancelled before public chat broadcast. Passwords must be at least 8 characters by default. Settings and messages are configurable in `plugins/E4PaperLogin/config.yml`.
 
 Account hashes are stored in `plugins/E4PaperLogin/accounts.properties`. Back up this file; losing it means players must register again. Do not share it publicly.
 
