@@ -22,6 +22,7 @@ public final class DialtoneChannel extends AbstractChannel {
     private final AtomicBoolean reading = new AtomicBoolean();
     private final AtomicBoolean writing = new AtomicBoolean();
     private volatile IrohTransport transport;
+    private volatile GuestJoinCoordinator coordinator;
     private volatile IrohTransport.StreamHandle handle;
     private volatile Connection connection;
     private volatile Stream stream;
@@ -45,6 +46,9 @@ public final class DialtoneChannel extends AbstractChannel {
         IrohTransport.StreamHandle h = handle;
         handle = null;
         if (h != null) h.close();
+        GuestJoinCoordinator c = coordinator;
+        coordinator = null;
+        if (c != null) c.close();
         IrohTransport t = transport;
         transport = null;
         if (t != null) t.close();
@@ -118,8 +122,8 @@ public final class DialtoneChannel extends AbstractChannel {
                 return;
             }
             try {
-                transport = new IrohTransport();
-                transport.connect(address.ticket, address.candidates).whenComplete((connected, error) ->
+                coordinator = new GuestJoinCoordinator();
+                coordinator.connect(address.connectInput).whenComplete((connected, error) ->
                         eventLoop().execute(() -> {
                             if (closed || promise.isDone()) {
                                 if (connected != null) connected.close();
