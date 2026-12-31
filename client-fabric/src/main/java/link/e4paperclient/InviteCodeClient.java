@@ -10,7 +10,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 public final class InviteCodeClient {
-    public record ResolvedInvite(String code, String ticket, boolean active,
+    public record ResolvedInvite(String code, String ticket, String sessionId, boolean active,
                                  String motd, String protocolVersion, boolean passwordRequired) {}
 
     private final HttpClient http = HttpClient.newBuilder()
@@ -53,7 +53,7 @@ public final class InviteCodeClient {
         if (!active || ticket == null || ticket.isBlank()) {
             throw new IllegalStateException("The server is currently offline.");
         }
-        return new ResolvedInvite(code, ticket, true, string(metadata, "motd"),
+        return new ResolvedInvite(code, ticket, string(json, "sessionId"), true, string(metadata, "motd"),
                 string(metadata, "protocolVersion"),
                 metadata.has("passwordRequired") && metadata.get("passwordRequired").getAsBoolean());
     }
