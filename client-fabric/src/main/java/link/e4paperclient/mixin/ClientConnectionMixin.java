@@ -7,6 +7,7 @@ import link.e4paperclient.DialtoneChannel;
 import link.e4paperclient.SmuggledInetSocketAddress;
 import net.minecraft.network.Connection;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -23,7 +24,7 @@ public abstract class ClientConnectionMixin {
     @Unique private static final ThreadLocal<DialtoneAddress> e4paper$ticket = new ThreadLocal<>();
 
     @Inject(method = "connect", at = @At("HEAD"), require = 0)
-    private static void e4paper$capture(InetSocketAddress address, boolean useEpoll,
+    private static void e4paper$capture(InetSocketAddress address, @Coerce Object protocol,
                                         Connection connection, CallbackInfoReturnable<ChannelFuture> cir) {
         if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(new DialtoneAddress(smuggled.ticket, smuggled.candidates, smuggled.connectInput));
         else e4paper$ticket.remove();
