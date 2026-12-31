@@ -3,9 +3,9 @@ package link.e4paperclient.mixin;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.ChannelFuture;
 import link.e4paperclient.DialtoneAddress;
-import link.e4paperclient.SmuggledInetSocketAddress;
 import link.e4paperclient.DialtoneChannel;
-import net.minecraft.network.ClientConnection;
+import link.e4paperclient.SmuggledInetSocketAddress;
+import net.minecraft.network.Connection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,26 +18,27 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 
-@Mixin(ClientConnection.class)
+@Mixin(Connection.class)
 public abstract class ClientConnectionMixin {
     @Unique private static final ThreadLocal<String> e4paper$ticket = new ThreadLocal<>();
 
-    @Inject(method = "connect", at = @At("HEAD"))
+    @Inject(method = "connect", at = @At("HEAD"), require = 0)
     private static void e4paper$capture(InetSocketAddress address, boolean useEpoll,
-                                        ClientConnection connection,
-                                        CallbackInfoReturnable<ChannelFuture> cir) {
+                                        Connection connection, CallbackInfoReturnable<ChannelFuture> cir) {
         if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(smuggled.ticket);
         else e4paper$ticket.remove();
     }
 
     @ModifyArg(method = "connect",
-            at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;channel(Ljava/lang/Class;)Lio/netty/bootstrap/AbstractBootstrap;"))
+            at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;channel(Ljava/lang/Class;)Lio/netty/bootstrap/AbstractBootstrap;"),
+            require = 0)
     private static Class<?> e4paper$channel(Class<?> original) {
         return e4paper$ticket.get() == null ? original : DialtoneChannel.class;
     }
 
     @Redirect(method = "connect",
-            at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"))
+            at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"),
+            require = 0)
     private static ChannelFuture e4paper$connect(Bootstrap bootstrap, InetAddress host, int port) {
         String ticket = e4paper$ticket.get();
         e4paper$ticket.remove();
