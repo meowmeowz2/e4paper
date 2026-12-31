@@ -11,6 +11,11 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,6 +36,10 @@ public final class P2PHostSession {
     private volatile Endpoint endpoint;
     private volatile Thread dispatcher;
     private volatile String connectionCode;
+    private volatile List<DirectCandidate> directCandidates = List.of();
+    private volatile String signalingSessionId;
+    private volatile P2PSignalingHost signalingHost;
+    private final long codeCreatedAtMs = System.currentTimeMillis();
 
     public P2PHostSession(E4PaperPlugin plugin, String localHost, int localPort) {
         this.plugin = plugin;
@@ -52,6 +61,16 @@ public final class P2PHostSession {
         dispatcher = new Thread(() -> dispatchCallbacks(created), "e4paper-p2p-iroh-dispatch");
         dispatcher.setDaemon(true);
         dispatcher.start();
+
+        discoverDirectCandidates(created);
+        String signalingUrl = plugin.getConfig().getString(
+                "signaling-service-url", "https://e4all-signaling-v2.e4all.workers.dev");
+        if (signalingUrl != null && !signalingUrl.isBlank()) {
+            signalingSessionId = newSessionId();
+            signalingHost = new P2PSignalingHost(created, signalingUrl, signalingSessionId,
+                    directCandidates, plugin.getLogger());
+            signalingHost.start();
+        }
 
         created.watchAddress(new link.e4mc.iroh.Resolvable<>() {
             @Override public void resolve(String ticket) { publishTicket(ticket); }
@@ -84,10 +103,97 @@ public final class P2PHostSession {
         } catch (Throwable error) {
             plugin.getLogger().fine("Could not sanitize e4all P2P ticket: " + error.getMessage());
         }
-        String code = ticket.startsWith("v1_") ? ticket : "v1_" + ticket;
+        String code = encodeConnectionCode(ticket);
         if (code.equals(connectionCode)) return;
         connectionCode = code;
         plugin.onP2PCodeAssigned(code);
+    }
+
+    private void discoverDirectCandidates(Endpoint activeEndpoint) {
+        try {
+            int udpPort = activeEndpoint.localPort();
+            if (udpPort <= 0) {
+                plugin.getLogger().warning("e4all native did not expose its UDP listener port; direct IP candidates are unavailable.");
+                return;
+            }
+            Set<DirectCandidate> candidates = new LinkedHashSet<>(DirectAddressDiscovery.discover(udpPort));
+            String stunConfig = plugin.getConfig().getString(
+                    "stun-servers", "stun.cloudflare.com:3478,stun.l.google.com:19302");
+            String[] stunServers = stunConfig == null ? new String[0]
+                    : java.util.Arrays.stream(stunConfig.split(",")).map(String::trim)
+                    .filter(value -> !value.isEmpty()).toArray(String[]::new);
+            if (activeEndpoint.supportsHolePunch() && stunServers.length > 0) {
+                try {
+                    String reflexive = activeEndpoint.discoverReflexive(stunServers, 1500)
+                            .get(2, TimeUnit.SECONDS);
+                    DirectCandidate candidate = parseReflexiveCandidate(reflexive);
+                    if (candidate != null) {
+                        candidates.add(candidate);
+                        plugin.getLogger().info("e4all STUN discovered " + candidate.socketAddress() + ".");
+                    }
+                } catch (Throwable error) {
+                    plugin.getLogger().fine("e4all STUN discovery skipped: " + describe(error));
+                }
+            }
+            directCandidates = candidates.stream().sorted().toList();
+            plugin.getLogger().info("Discovered " + directCandidates.size()
+                    + " direct UDP candidate(s) on Iroh port " + udpPort + ".");
+        } catch (Throwable error) {
+            plugin.getLogger().warning("Could not discover direct P2P addresses: " + describe(error));
+            directCandidates = List.of();
+        }
+    }
+
+    private static DirectCandidate parseReflexiveCandidate(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        String host;
+        String portText;
+        if (value.startsWith("[")) {
+            int close = value.indexOf("]:");
+            if (close < 0) return null;
+            host = value.substring(1, close);
+            portText = value.substring(close + 2);
+        } else {
+            int colon = value.lastIndexOf(':');
+            if (colon <= 0) return null;
+            host = value.substring(0, colon);
+            portText = value.substring(colon + 1);
+        }
+        try {
+            int port = Integer.parseInt(portText);
+            if (port < 1 || port > 65535) return null;
+            java.net.InetAddress address = java.net.InetAddress.getByName(host);
+            DirectCandidate.Type type = address instanceof java.net.Inet6Address
+                    ? DirectCandidate.Type.IPV6_GLOBAL : DirectCandidate.Type.IPV4_STUN;
+            return DirectCandidate.address(type, address, port);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private String encodeConnectionCode(String ticket) {
+        String clean = ticket.startsWith("v1_") ? ticket.substring(3) : ticket;
+        int hash = clean.indexOf('#');
+        if (hash >= 0) clean = clean.substring(0, hash);
+        String prefix = "v1_" + clean;
+        if (directCandidates.isEmpty() && signalingSessionId == null) return prefix;
+
+        StringBuilder metadata = new StringBuilder("t=").append(codeCreatedAtMs);
+        if (signalingSessionId != null) metadata.append(";s=").append(signalingSessionId);
+        for (DirectCandidate candidate : directCandidates) {
+            metadata.append(";c=").append(candidate.type().name())
+                    .append('|').append(candidate.host()).append('|').append(candidate.port());
+        }
+        String encoded = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(metadata.toString().getBytes(StandardCharsets.UTF_8));
+        return prefix + "#" + encoded;
+    }
+
+    private static String newSessionId() {
+        byte[] bytes = new byte[12];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return "e4a_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private void dispatchCallbacks(Endpoint activeEndpoint) {
@@ -258,6 +364,9 @@ public final class P2PHostSession {
 
     public synchronized void stop() {
         if (!running.compareAndSet(true, false)) return;
+        P2PSignalingHost signaling = signalingHost;
+        signalingHost = null;
+        if (signaling != null) signaling.close();
         Endpoint current = endpoint;
         endpoint = null;
         if (current != null) {
