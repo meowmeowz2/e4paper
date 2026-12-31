@@ -116,7 +116,8 @@ public final class P2PHostSession {
                 plugin.getLogger().warning("e4all native did not expose its UDP listener port; direct IP candidates are unavailable.");
                 return;
             }
-            Set<DirectCandidate> candidates = new LinkedHashSet<>(DirectAddressDiscovery.discover(udpPort));
+            DirectAddressDiscovery.Report discovery = DirectAddressDiscovery.discoverReport(udpPort);
+            Set<DirectCandidate> candidates = new LinkedHashSet<>(discovery.candidates());
             String stunConfig = plugin.getConfig().getString(
                     "stun-servers", "stun.cloudflare.com:3478,stun.l.google.com:19302");
             String[] stunServers = stunConfig == null ? new String[0]
@@ -136,8 +137,12 @@ public final class P2PHostSession {
                 }
             }
             directCandidates = candidates.stream().sorted().toList();
-            plugin.getLogger().info("Discovered " + directCandidates.size()
-                    + " direct UDP candidate(s) on Iroh port " + udpPort + ".");
+            plugin.getLogger().info("Direct address discovery: " + discovery.summary()
+                    + "; Iroh UDP port=" + udpPort + "; candidates=" + directCandidates.size() + ".");
+            if (discovery.likelyCgnat() && !discovery.hasGlobalIpv6()) {
+                plugin.getLogger().warning("This host appears to be behind CGNAT without a global IPv6 address. "
+                        + "Direct-only P2P may not be reachable from the public internet.");
+            }
         } catch (Throwable error) {
             plugin.getLogger().warning("Could not discover direct P2P addresses: " + describe(error));
             directCandidates = List.of();
