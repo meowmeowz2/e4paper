@@ -52,6 +52,7 @@ final class P2PSignalingHost implements AutoCloseable {
     private volatile ScheduledFuture<?> reconnectTask;
     private volatile ScheduledFuture<?> pingTask;
     private volatile int reconnectAttempts;
+    private volatile boolean welcomed;
 
     P2PSignalingHost(Endpoint endpoint, String baseUrl, String sessionId,
                      List<DirectCandidate> candidates, Logger logger) {
@@ -102,11 +103,17 @@ final class P2PSignalingHost implements AutoCloseable {
                 return;
             }
             socket = ws;
-            reconnectAttempts = 0;
+            welcomed = false;
             ws.request(1);
-            sendCandidates();
-            schedulePing();
-            logger.info("Connected to e4all P2P signaling; only connection metadata is exchanged.");
+            // The worker sends a welcome frame first. Do not assume that any
+            // WebSocket endpoint at this URL speaks the current e4all protocol.
+            scheduler.schedule(() -> {
+                if (socket == ws && !welcomed) {
+                    logger.warning("e4all signaling worker did not send a compatible welcome frame.");
+                    ws.abort();
+                    disconnected(ws, new IllegalStateException("incompatible signaling worker"));
+                }
+            }, 5, TimeUnit.SECONDS);
         }
 
         @Override public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
@@ -160,10 +167,39 @@ final class P2PSignalingHost implements AutoCloseable {
     private void handleMessage(WebSocket source, JsonObject message) {
         if (socket != source || closed.get()) return;
         String type = string(message, "type");
-        if ("welcome".equals(type) || "candidates".equals(type)) {
+        if ("welcome".equals(type)) {
+            JsonArray capabilities = message.has("capabilities") && message.get("capabilities").isJsonArray()
+                    ? message.getAsJsonArray("capabilities") : new JsonArray();
+            boolean protocolPing = false;
+            for (JsonElement capability : capabilities) {
+                if ("protocol_ping".equals(capability.getAsString())) protocolPing = true;
+            }
+            if (!protocolPing || (message.has("relaysGameData") && message.get("relaysGameData").getAsBoolean())) {
+                logger.warning("Incompatible e4all signaling worker; expected direct-only protocol capabilities.");
+                source.abort();
+                disconnected(source, new IllegalStateException("incompatible signaling worker"));
+                return;
+            }
+            welcomed = true;
+            reconnectAttempts = 0;
             JsonArray candidates = message.has("candidates") && message.get("candidates").isJsonArray()
                     ? message.getAsJsonArray("candidates") : new JsonArray();
             mergeGuestCandidates(candidates);
+            sendCandidates();
+            schedulePing();
+            logger.info("Connected to compatible e4all signaling worker (metadata only; game traffic remains direct).");
+        } else if ("candidates".equals(type)) {
+            JsonArray candidates = message.has("candidates") && message.get("candidates").isJsonArray()
+                    ? message.getAsJsonArray("candidates") : new JsonArray();
+            mergeGuestCandidates(candidates);
+        } else if ("error".equals(type)) {
+            String error = string(message, "error");
+            if ("unsupported_message_type".equals(error) || "missing_session_metadata".equals(error)) {
+                logger.warning("e4all signaling worker rejected the current protocol; disabling this signaling connection.");
+                source.abort();
+                close();
+                return;
+            }
         } else if ("punch_at".equals(type)) {
             String role = string(message, "fromRole");
             if (!role.isEmpty() && !"guest".equals(role)) return;
@@ -224,7 +260,7 @@ final class P2PSignalingHost implements AutoCloseable {
 
     private void send(JsonObject frame) {
         WebSocket ws = socket;
-        if (ws == null || closed.get()) return;
+        if (ws == null || closed.get() || !welcomed) return;
         ws.sendText(frame.toString(), true).whenComplete((ignored, error) -> {
             if (error != null) disconnected(ws, error);
         });
@@ -234,6 +270,7 @@ final class P2PSignalingHost implements AutoCloseable {
         if (closed.get()) return;
         if (expected != null && socket != expected) return;
         socket = null;
+        welcomed = false;
         ScheduledFuture<?> ping = pingTask;
         pingTask = null;
         if (ping != null) ping.cancel(false);
