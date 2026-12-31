@@ -8,7 +8,7 @@ import java.util.Objects;
 
 final class DirectCandidate implements Comparable<DirectCandidate> {
     enum Type {
-        LAN(100), IPV6_GLOBAL(90), IPV4_PUBLIC(80), IPV4_STUN(65);
+        LAN(100), IPV6_GLOBAL(90), IPV4_PUBLIC(80), IPV4_PCP(75), IPV4_NAT_PMP(72), IPV4_UPNP(70), IPV4_STUN(65);
         final int priority;
         Type(int priority) { this.priority = priority; }
     }
