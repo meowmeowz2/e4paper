@@ -184,14 +184,14 @@ final class P2PSignalingHost implements AutoCloseable {
             reconnectAttempts = 0;
             JsonArray candidates = message.has("candidates") && message.get("candidates").isJsonArray()
                     ? message.getAsJsonArray("candidates") : new JsonArray();
-            mergeGuestCandidates(candidates);
+            mergeGuestCandidates(candidates, "");
             sendCandidates();
             schedulePing();
             logger.info("Connected to compatible e4all signaling worker (metadata only; game traffic remains direct).");
         } else if ("candidates".equals(type)) {
             JsonArray candidates = message.has("candidates") && message.get("candidates").isJsonArray()
                     ? message.getAsJsonArray("candidates") : new JsonArray();
-            mergeGuestCandidates(candidates);
+            mergeGuestCandidates(candidates, string(message, "peerId"));
         } else if ("error".equals(type)) {
             String error = string(message, "error");
             if ("unsupported_message_type".equals(error) || "missing_session_metadata".equals(error)) {
@@ -217,17 +217,23 @@ final class P2PSignalingHost implements AutoCloseable {
                 long delay = serverNow > 0 ? Math.max(0, Math.min(2000, punchAt - serverNow))
                         : Math.max(0, Math.min(2000, punchAt - now));
                 String[] peers = addresses.toArray(new String[0]);
+                logger.info("Starting direct UDP hole punching toward " + peers.length
+                        + " guest candidate(s) for peer " + (peer.isEmpty() ? "(unknown)" : peer)
+                        + " (delay=" + delay + "ms).");
                 endpoint.punchPeers(peers, now + delay, PUNCH_DURATION_MS, PUNCH_INTERVAL_MS)
-                        .exceptionally(error -> {
-                            logger.fine("Host UDP hole-punch request failed: " + error.getMessage());
-                            return 0;
+                        .whenComplete((count, error) -> {
+                            if (error != null) {
+                                logger.warning("Iroh UDP hole-punch operation failed: " + describe(error));
+                            } else {
+                                logger.info("Iroh UDP hole-punch operation completed (result=" + count
+                                        + ", candidates=" + peers.length + ").");
+                            }
                         });
-                logger.info("Scheduled direct UDP hole punching toward " + peers.length + " guest address(es).");
             }
         }
     }
 
-    private void mergeGuestCandidates(JsonArray candidates) {
+    private void mergeGuestCandidates(JsonArray candidates, String framePeerId) {
         for (JsonElement element : candidates) {
             try {
                 JsonObject item = element.getAsJsonObject();
@@ -239,6 +245,7 @@ final class P2PSignalingHost implements AutoCloseable {
                 if (host.isBlank() || port < 1 || port > 65535) continue;
                 String peer = string(item, "peerId");
                 if (peer.isEmpty()) peer = string(item, "peer_id");
+                if (peer.isEmpty()) peer = framePeerId == null ? "" : framePeerId;
                 String address = host.contains(":") ? "[" + host + "]:" + port : host + ":" + port;
                 guestAddresses.computeIfAbsent(peer, ignored -> java.util.concurrent.ConcurrentHashMap.newKeySet())
                         .add(address);
@@ -288,6 +295,13 @@ final class P2PSignalingHost implements AutoCloseable {
     private static String string(JsonObject object, String key) {
         try { return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : ""; }
         catch (Throwable ignored) { return ""; }
+    }
+
+    private static String describe(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) current = current.getCause();
+        String message = current.getMessage();
+        return current.getClass().getSimpleName() + (message == null ? "" : ": " + message);
     }
 
     private static long number(JsonObject object, String key, long fallback) {
