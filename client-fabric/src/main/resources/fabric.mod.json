@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "e4paperclient",
+  "version": "${version}",
+  "name": "e4paper Client",
+  "description": "A Fabric client for joining e4paper servers using the shared e4all signaling and invite services.",
+  "authors": ["meowmeowz2"],
+  "contact": {
+    "sources": "https://github.com/meowmeowz2/e4paper/tree/e4paperclient"
+  },
+  "license": "LGPL-3.0-or-later",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["link.e4paperclient.E4PaperClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
