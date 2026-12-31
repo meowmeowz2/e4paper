@@ -20,12 +20,12 @@ import java.net.SocketAddress;
 
 @Mixin(Connection.class)
 public abstract class ClientConnectionMixin {
-    @Unique private static final ThreadLocal<String> e4paper$ticket = new ThreadLocal<>();
+    @Unique private static final ThreadLocal<DialtoneAddress> e4paper$ticket = new ThreadLocal<>();
 
     @Inject(method = "connect", at = @At("HEAD"), require = 0)
     private static void e4paper$capture(InetSocketAddress address, boolean useEpoll,
                                         Connection connection, CallbackInfoReturnable<ChannelFuture> cir) {
-        if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(smuggled.ticket);
+        if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(new DialtoneAddress(smuggled.ticket, smuggled.candidates));
         else e4paper$ticket.remove();
     }
 
@@ -40,17 +40,17 @@ public abstract class ClientConnectionMixin {
             at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"),
             require = 0)
     private static ChannelFuture e4paper$connect(Bootstrap bootstrap, InetAddress host, int port) {
-        String ticket = e4paper$ticket.get();
+        DialtoneAddress ticket = e4paper$ticket.get();
         e4paper$ticket.remove();
-        return ticket == null ? bootstrap.connect(host, port) : bootstrap.connect(new DialtoneAddress(ticket));
+        return ticket == null ? bootstrap.connect(host, port) : bootstrap.connect(ticket);
     }
 
     @Redirect(method = "connect",
             at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/SocketAddress;)Lio/netty/channel/ChannelFuture;"),
             require = 0)
     private static ChannelFuture e4paper$connectAddress(Bootstrap bootstrap, SocketAddress address) {
-        String ticket = e4paper$ticket.get();
+        DialtoneAddress ticket = e4paper$ticket.get();
         e4paper$ticket.remove();
-        return ticket == null ? bootstrap.connect(address) : bootstrap.connect(new DialtoneAddress(ticket));
+        return ticket == null ? bootstrap.connect(address) : bootstrap.connect(ticket);
     }
 }
