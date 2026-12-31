@@ -64,7 +64,7 @@ public final class DialtoneChannel extends AbstractChannel {
                     if (closed) return;
                     if (error != null || bytes == null || bytes.length == 0) {
                         if (error != null) pipeline().fireExceptionCaught(error);
-                        close();
+                        DialtoneChannel.this.close();
                         return;
                     }
                     pipeline().fireChannelRead(Unpooled.wrappedBuffer(bytes));
@@ -132,7 +132,7 @@ public final class DialtoneChannel extends AbstractChannel {
                             }
                             if (error != null) {
                                 promise.tryFailure(new IOException("e4all direct P2P connection failed", error));
-                                close();
+                                DialtoneChannel.this.close();
                                 return;
                             }
                             handle = connected;
