@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class SignalingClient {
+    public record ReadySignal(long punchAtMs, long serverNowMs) {}
+
     public record Snapshot(List<DirectCandidate> candidates, Long punchAtMs,
                            long serverNowMs, List<JsonObject> signals) {}
 
