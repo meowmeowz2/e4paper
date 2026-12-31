@@ -44,6 +44,51 @@ public final class SignalingClient {
         return URI.create(uri);
     }
 
+    public java.util.concurrent.CompletableFuture<java.net.http.WebSocket> openWebSocket(
+            String sessionId, String role, String peerId,
+            java.util.function.Consumer<JsonObject> onMessage) {
+        return http.newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(6))
+                .buildAsync(webSocketUri(sessionId, role, peerId), new java.net.http.WebSocket.Listener() {
+                    private final StringBuilder fragments = new StringBuilder();
+
+                    @Override
+                    public void onOpen(java.net.http.WebSocket webSocket) {
+                        webSocket.request(1);
+                    }
+
+                    @Override
+                    public java.util.concurrent.CompletionStage<?> onText(
+                            java.net.http.WebSocket webSocket, CharSequence data, boolean last) {
+                        fragments.append(data);
+                        if (last) {
+                            String frame = fragments.toString();
+                            fragments.setLength(0);
+                            try {
+                                var parsed = JsonParser.parseString(frame);
+                                if (parsed.isJsonObject() && onMessage != null) {
+                                    onMessage.accept(parsed.getAsJsonObject());
+                                }
+                            } catch (RuntimeException error) {
+                                E4PaperClient.LOGGER.warn("Ignoring malformed e4all signaling frame", error);
+                            }
+                        }
+                        webSocket.request(1);
+                        return null;
+                    }
+
+                    @Override
+                    public void onError(java.net.http.WebSocket webSocket, Throwable error) {
+                        E4PaperClient.LOGGER.warn("e4all signaling WebSocket failed", error);
+                    }
+                });
+    }
+
+    public static java.util.concurrent.CompletableFuture<Void> sendFrame(
+            java.net.http.WebSocket socket, JsonObject frame) {
+        return socket.sendText(frame.toString(), true).thenApply(ignored -> null);
+    }
+
     public void publishCandidates(String sessionId, String role, String peerId,
                                   List<DirectCandidate> candidates) throws Exception {
         JsonObject payload = new JsonObject();
