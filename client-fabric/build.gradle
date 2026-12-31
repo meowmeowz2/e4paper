@@ -1,0 +1,126 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.14.10'
+}
+
+version = project.mod_version
+group = 'link.e4paperclient'
+
+base {
+    archivesName = 'e4paperclient'
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+
+    modImplementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    implementation "com.google.code.gson:gson:2.13.1"
+    include "com.google.code.gson:gson:2.13.1"
+}
+
+sourceSets.main.java {
+    // Reuse the exact JNI wrapper API already used by the e4paper host.
+    srcDir '../src/main/java'
+    include 'link/e4mc/iroh/**'
+    include 'link/e4paperclient/**'
+}
+
+def nativeLock = file('../gradle/p2p-natives.lock')
+def nativeResources = layout.buildDirectory.dir('generated/e4paperclient-natives')
+def nativePlatforms = [
+    'windows-x64': 'dll',
+    'windows-aarch64': 'dll',
+    'linux-x64': 'so',
+    'linux-aarch64': 'so',
+    'macos-x64': 'dylib',
+    'macos-aarch64': 'dylib'
+]
+
+tasks.register('stageIrohNatives') {
+    inputs.file(nativeLock)
+    outputs.dir(nativeResources)
+
+    doLast {
+        def lock = new Properties()
+        nativeLock.withInputStream { lock.load(it) }
+        def nativeVersion = lock.getProperty('version')
+        if (!nativeVersion) throw new GradleException('Missing Iroh native version in ../gradle/p2p-natives.lock')
+
+        def outputRoot = nativeResources.get().asFile
+        delete(outputRoot)
+        def outputDir = new File(outputRoot, 'assets/e4paperclient/natives')
+        outputDir.mkdirs()
+        def cacheDir = new File(gradle.gradleUserHomeDir, "caches/e4paperclient-natives/${nativeVersion}")
+        cacheDir.mkdirs()
+
+        nativePlatforms.each { platform, extension ->
+            def expected = lock.getProperty(platform)
+            if (!expected || !(expected ==~ /[0-9a-f]{64}/)) {
+                throw new GradleException("Missing SHA-256 for ${platform}")
+            }
+            def filename = "e4all-native-${nativeVersion}-${platform}.${extension}"
+            def cached = new File(cacheDir, filename)
+            def digest = { File source ->
+                def md = java.security.MessageDigest.getInstance('SHA-256')
+                source.withInputStream { stream ->
+                    byte[] buffer = new byte[65536]
+                    int count
+                    while ((count = stream.read(buffer)) > 0) md.update(buffer, 0, count)
+                }
+                md.digest().encodeHex().toString()
+            }
+            if (!cached.isFile() || digest(cached) != expected) {
+                if (gradle.startParameter.offline) {
+                    throw new GradleException("Missing verified native ${filename} while Gradle is offline")
+                }
+                def url = "https://github.com/Synquox/e4all-natives/releases/download/natives-${nativeVersion}/${filename}"
+                def temp = File.createTempFile('e4paperclient-native-', '.part', cacheDir)
+                try {
+                    url.toURL().withInputStream { input ->
+                        temp.withOutputStream { output -> output << input }
+                    }
+                    if (digest(temp) != expected) throw new GradleException("SHA-256 mismatch for ${filename}")
+                    java.nio.file.Files.move(temp.toPath(), cached.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    temp.delete()
+                }
+            }
+            if (digest(cached) != expected) throw new GradleException("Cached native checksum mismatch: ${filename}")
+            java.nio.file.Files.copy(cached.toPath(),
+                new File(outputDir, "${platform}.${extension}").toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+sourceSets.main.resources.srcDir(nativeResources)
+tasks.named('processResources').configure { dependsOn('stageIrohNatives') }
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
