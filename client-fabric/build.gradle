@@ -103,6 +103,9 @@ tasks.register('stageIrohNatives') {
 
 sourceSets.main.resources.srcDir(nativeResources)
 tasks.named('processResources').configure { dependsOn('stageIrohNatives') }
+// The generated native resources are also part of the source set output. Keep
+// Gradle 9 task validation deterministic when building the sources JAR.
+tasks.named('sourcesJar').configure { dependsOn('stageIrohNatives') }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
