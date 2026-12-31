@@ -144,7 +144,7 @@ public final class DialtoneChannel extends AbstractChannel {
                         }));
             } catch (Throwable error) {
                 promise.tryFailure(error);
-                close();
+                DialtoneChannel.this.close();
             }
         }
     }
