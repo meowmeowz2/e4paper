@@ -21,6 +21,7 @@ public final class DialtoneChannel extends AbstractChannel {
     private final ChannelConfig config = new DefaultChannelConfig(this);
     private final AtomicBoolean reading = new AtomicBoolean();
     private final AtomicBoolean writing = new AtomicBoolean();
+    private final AtomicBoolean writePending = new AtomicBoolean();
     private volatile IrohTransport transport;
     private volatile GuestJoinCoordinator coordinator;
     private volatile IrohTransport.StreamHandle handle;
@@ -74,13 +75,17 @@ public final class DialtoneChannel extends AbstractChannel {
     }
 
     @Override protected void doWrite(ChannelOutboundBuffer out) {
-        if (!writing.compareAndSet(false, true)) return;
+        if (!writing.compareAndSet(false, true)) { writePending.set(true); return; }
         writeNext(out);
     }
 
     private void writeNext(ChannelOutboundBuffer out) {
         Object message = out.current();
-        if (message == null) { writing.set(false); return; }
+        if (message == null) {
+            writing.set(false);
+            if (writePending.compareAndSet(true, false) && !closed) eventLoop().execute(() -> unsafe().flush());
+            return;
+        }
         if (!(message instanceof ByteBuf buf)) {
             out.remove(new UnsupportedOperationException("Unsupported e4paper message: " + StringUtil.simpleClassName(message)));
             writeNext(out);
