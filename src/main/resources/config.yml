@@ -14,3 +14,12 @@ local-port: 0
 short-codes-enabled: true
 invite-code-service-url: https://e4all-invite-code-worker.e4all.workers.dev
 short-code-motd: ""
+
+# Direct connection assistance. Signaling exchanges only network candidates and
+# connection timing; Minecraft traffic always stays on the direct Iroh connection.
+# Set this to an empty string to disable signaling (long codes still work).
+signaling-service-url: https://e4all-signaling-v2.e4all.workers.dev
+
+# Comma-separated STUN servers used to discover the public address of the
+# actual Iroh UDP socket (not the Paper TCP port).
+stun-servers: stun.cloudflare.com:3478,stun.l.google.com:19302
