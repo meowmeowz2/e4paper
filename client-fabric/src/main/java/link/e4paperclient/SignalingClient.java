@@ -109,11 +109,19 @@ public final class SignalingClient {
     }
 
     public long signalReady(String sessionId, String role, String peerId) throws Exception {
+        return signalReadyRecord(sessionId, role, peerId).punchAtMs();
+    }
+
+    public ReadySignal signalReadyRecord(String sessionId, String role, String peerId) throws Exception {
         JsonObject payload = new JsonObject();
         payload.addProperty("role", role);
         if (peerId != null && !peerId.isBlank()) payload.addProperty("peerId", peerId.trim());
         JsonObject response = post("/api/v1/sessions/" + sessionId + "/ready", payload);
-        return response.has("punchAtMs") ? response.get("punchAtMs").getAsLong() : System.currentTimeMillis();
+        long punchAt = response.has("punchAtMs")
+                ? response.get("punchAtMs").getAsLong() : System.currentTimeMillis();
+        long serverNow = response.has("serverNowMs") && !response.get("serverNowMs").isJsonNull()
+                ? response.get("serverNowMs").getAsLong() : 0L;
+        return new ReadySignal(punchAt, serverNow);
     }
 
     public Snapshot fetchSnapshot(String sessionId, String role, String peerId) throws Exception {
