@@ -24,7 +24,7 @@ public final class ConnectionCode {
         if (value.toLowerCase(Locale.ROOT).endsWith(".e4all")) {
             value = value.substring(0, value.length() - 6);
         }
-        if (value.startsWith("v1_")) return parseLong(input, value.substring(3));
+        if (value.startsWith("v1_")) return parseLong(input, value);
         String normalized = normalizeShortCode(value);
         if (normalized != null) {
             return new Parsed(Kind.SHORT_INVITE, input, null, normalized, 0L, null, List.of(), null);
