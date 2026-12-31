@@ -11,47 +11,84 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+/** Discovers local and globally-routable addresses for the Iroh UDP socket. */
 final class DirectAddressDiscovery {
     private DirectAddressDiscovery() {}
 
-    static List<DirectCandidate> discover(int udpPort) {
-        if (udpPort < 1 || udpPort > 65535) return List.of();
-        Set<DirectCandidate> candidates = new LinkedHashSet<>();
+    record Report(List<DirectCandidate> candidates, boolean hasGlobalIpv6,
+                  boolean hasPublicIpv4, boolean hasLanIpv4, boolean likelyCgnat) {
+        String summary() {
+            return String.format("globalIpv6=%s, publicIpv4=%s, lanIpv4=%s, likelyCgnat=%s, total=%d",
+                    hasGlobalIpv6, hasPublicIpv4, hasLanIpv4, likelyCgnat, candidates.size());
+        }
+    }
+
+    static List<DirectCandidate> discover(int port) {
+        return discoverReport(port).candidates();
+    }
+
+    static Report discoverReport(int port) {
+        int effectivePort = port > 0 && port <= 65535 ? port : 25565;
+        Set<DirectCandidate> unique = new LinkedHashSet<>();
+        boolean hasGlobalIpv6 = false;
+        boolean hasPublicIpv4 = false;
+        boolean hasLanIpv4 = false;
+        boolean likelyCgnat = false;
+
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces != null && interfaces.hasMoreElements()) {
-                NetworkInterface network = interfaces.nextElement();
+                NetworkInterface iface = interfaces.nextElement();
                 try {
-                    if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
-                } catch (Exception ignored) {
+                    if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) continue;
+                } catch (Throwable ignored) {
                     continue;
                 }
-                Enumeration<InetAddress> addresses = network.getInetAddresses();
+
+                Enumeration<InetAddress> addresses = iface.getInetAddresses();
                 while (addresses != null && addresses.hasMoreElements()) {
                     InetAddress address = addresses.nextElement();
                     if (address.isLoopbackAddress() || address.isLinkLocalAddress()
                             || address.isMulticastAddress() || address.isAnyLocalAddress()) continue;
 
-                    if (address instanceof Inet6Address v6 && DirectCandidate.isGlobalIpv6(v6)) {
-                        candidates.add(DirectCandidate.address(DirectCandidate.Type.IPV6_GLOBAL, v6, udpPort));
-                    } else if (address instanceof Inet4Address v4) {
-                        if (DirectCandidate.isPublicIpv4(v4)) {
-                            candidates.add(DirectCandidate.address(DirectCandidate.Type.IPV4_PUBLIC, v4, udpPort));
-                        } else if (v4.isSiteLocalAddress()) {
-                            candidates.add(DirectCandidate.address(DirectCandidate.Type.LAN, v4, udpPort));
+                    if (address instanceof Inet6Address v6) {
+                        if (DirectCandidate.isGlobalIpv6(v6)) {
+                            hasGlobalIpv6 = true;
+                            unique.add(DirectCandidate.address(DirectCandidate.Type.IPV6_GLOBAL, v6, effectivePort));
+                        } else if (isUniqueLocalIpv6(v6)) {
+                            unique.add(DirectCandidate.address(DirectCandidate.Type.LAN, v6, effectivePort));
                         }
-                    } else if (address instanceof Inet6Address v6) {
-                        byte[] bytes = v6.getAddress();
-                        if ((bytes[0] & 0xfe) == 0xfc) {
-                            candidates.add(DirectCandidate.address(DirectCandidate.Type.LAN, v6, udpPort));
+                    } else if (address instanceof Inet4Address v4) {
+                        byte[] bytes = v4.getAddress();
+                        if (isCgnat(bytes)) {
+                            likelyCgnat = true;
+                        } else if (DirectCandidate.isPublicIpv4(v4)) {
+                            hasPublicIpv4 = true;
+                            unique.add(DirectCandidate.address(DirectCandidate.Type.IPV4_PUBLIC, v4, effectivePort));
+                        } else if (v4.isSiteLocalAddress()) {
+                            hasLanIpv4 = true;
+                            unique.add(DirectCandidate.address(DirectCandidate.Type.LAN, v4, effectivePort));
                         }
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        List<DirectCandidate> sorted = new ArrayList<>(candidates);
+
+        List<DirectCandidate> sorted = new ArrayList<>(unique);
         Collections.sort(sorted);
-        return List.copyOf(sorted);
+        return new Report(List.copyOf(sorted), hasGlobalIpv6, hasPublicIpv4, hasLanIpv4, likelyCgnat);
+    }
+
+    private static boolean isUniqueLocalIpv6(Inet6Address address) {
+        byte[] bytes = address.getAddress();
+        return bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc;
+    }
+
+    private static boolean isCgnat(byte[] bytes) {
+        if (bytes == null || bytes.length != 4) return false;
+        int first = bytes[0] & 0xff;
+        int second = bytes[1] & 0xff;
+        return first == 100 && second >= 64 && second <= 127;
     }
 }
