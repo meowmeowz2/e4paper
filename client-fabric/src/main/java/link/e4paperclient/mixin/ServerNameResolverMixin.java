@@ -13,9 +13,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
-
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.List;
 import java.util.Optional;
 
 @Mixin(ServerNameResolver.class)
@@ -26,11 +25,11 @@ public class ServerNameResolverMixin {
             index = 1, require = 0)
     private static ServerRedirectHandler e4paper$redirect(ServerRedirectHandler original) {
         return address -> {
-            String ticket = ((TicketSmuggler)(Object)address).e4paper$getTicket();
-            if (ticket != null && !ticket.isBlank()) return Optional.of(address);
+            TicketSmuggler smuggler = (TicketSmuggler)(Object)address;
+            if (smuggler.e4paper$getTicket() != null) return Optional.of(address);
             ConnectionCode.Parsed parsed = ConnectionCode.parse(address.getHost());
             if (parsed.kind() == ConnectionCode.Kind.LONG_DIRECT && parsed.valid()) {
-                ((TicketSmuggler)(Object)address).e4paper$setTicket(parsed.ticket());
+                smuggler.e4paper$setTicket(parsed.ticket(), parsed.candidates());
                 return Optional.of(address);
             }
             if (parsed.kind() == ConnectionCode.Kind.SHORT_INVITE) {
@@ -38,7 +37,7 @@ public class ServerNameResolverMixin {
                     InviteCodeClient.ResolvedInvite invite = new InviteCodeClient().resolve(parsed.shortCode());
                     ConnectionCode.Parsed resolved = ConnectionCode.parse(invite.ticket());
                     if (resolved.kind() == ConnectionCode.Kind.LONG_DIRECT && resolved.valid()) {
-                        ((TicketSmuggler)(Object)address).e4paper$setTicket(resolved.ticket());
+                        smuggler.e4paper$setTicket(resolved.ticket(), resolved.candidates());
                         return Optional.of(address);
                     }
                 } catch (Exception error) {
@@ -54,9 +53,10 @@ public class ServerNameResolverMixin {
                     target = "Lnet/minecraft/client/multiplayer/resolver/ServerAddressResolver;resolve(Lnet/minecraft/client/multiplayer/resolver/ServerAddress;)Ljava/util/Optional;"),
             require = 0)
     private Optional<ResolvedServerAddress> e4paper$smuggle(ServerAddressResolver resolver, ServerAddress address) {
-        String ticket = ((TicketSmuggler)(Object)address).e4paper$getTicket();
+        TicketSmuggler smuggler = (TicketSmuggler)(Object)address;
+        String ticket = smuggler.e4paper$getTicket();
         if (ticket == null || ticket.isBlank()) return resolver.resolve(address);
-        InetSocketAddress socket = new SmuggledInetSocketAddress(ticket);
+        InetSocketAddress socket = new SmuggledInetSocketAddress(ticket, smuggler.e4paper$getCandidates());
         return Optional.of(ResolvedServerAddress.from(socket));
     }
 }
