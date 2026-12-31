@@ -119,7 +119,7 @@ public final class DialtoneChannel extends AbstractChannel {
             }
             try {
                 transport = new IrohTransport();
-                transport.connect(address.ticket, java.util.List.of()).whenComplete((connected, error) ->
+                transport.connect(address.ticket, address.candidates).whenComplete((connected, error) ->
                         eventLoop().execute(() -> {
                             if (closed || promise.isDone()) {
                                 if (connected != null) connected.close();
