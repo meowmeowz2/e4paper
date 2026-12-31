@@ -29,7 +29,7 @@ public class ServerNameResolverMixin {
             if (smuggler.e4paper$getTicket() != null) return Optional.of(address);
             ConnectionCode.Parsed parsed = ConnectionCode.parse(address.getHost());
             if (parsed.kind() == ConnectionCode.Kind.LONG_DIRECT && parsed.valid()) {
-                smuggler.e4paper$setTicket(parsed.ticket(), parsed.candidates());
+                smuggler.e4paper$setTicket(parsed.ticket(), parsed.candidates(), address.getHost());
                 return Optional.of(address);
             }
             if (parsed.kind() == ConnectionCode.Kind.SHORT_INVITE) {
@@ -37,7 +37,7 @@ public class ServerNameResolverMixin {
                     InviteCodeClient.ResolvedInvite invite = new InviteCodeClient().resolve(parsed.shortCode());
                     ConnectionCode.Parsed resolved = ConnectionCode.parse(invite.ticket());
                     if (resolved.kind() == ConnectionCode.Kind.LONG_DIRECT && resolved.valid()) {
-                        smuggler.e4paper$setTicket(resolved.ticket(), resolved.candidates());
+                        smuggler.e4paper$setTicket(resolved.ticket(), resolved.candidates(), parsed.shortCode());
                         return Optional.of(address);
                     }
                 } catch (Exception error) {
@@ -56,7 +56,7 @@ public class ServerNameResolverMixin {
         TicketSmuggler smuggler = (TicketSmuggler)(Object)address;
         String ticket = smuggler.e4paper$getTicket();
         if (ticket == null || ticket.isBlank()) return resolver.resolve(address);
-        InetSocketAddress socket = new SmuggledInetSocketAddress(ticket, smuggler.e4paper$getCandidates());
+        InetSocketAddress socket = new SmuggledInetSocketAddress(ticket, smuggler.e4paper$getCandidates(), smuggler.e4paper$getConnectInput());
         return Optional.of(ResolvedServerAddress.from(socket));
     }
 }
