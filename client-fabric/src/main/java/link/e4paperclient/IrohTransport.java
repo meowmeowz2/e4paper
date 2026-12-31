@@ -10,6 +10,11 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,10 +28,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class IrohTransport implements AutoCloseable {
     public static final class StreamHandle implements AutoCloseable {
+        private final IrohTransport owner;
         private final Connection connection;
         private final Stream stream;
 
-        private StreamHandle(Connection connection, Stream stream) {
+        private StreamHandle(IrohTransport owner, Connection connection, Stream stream) {
+            this.owner = owner;
             this.connection = connection;
             this.stream = stream;
         }
@@ -38,6 +45,7 @@ public final class IrohTransport implements AutoCloseable {
         public void close() {
             try { stream.close(); } catch (Throwable ignored) {}
             try { connection.close(); } catch (Throwable ignored) {}
+            owner.close();
         }
     }
 
@@ -59,6 +67,95 @@ public final class IrohTransport implements AutoCloseable {
         return endpoint.localPort();
     }
 
+    /** Collect LAN and STUN-reflexive candidates in the format accepted by e4all. */
+    public List<DirectCandidate> discoverCandidates() {
+        int port = localPort();
+        if (port < 1 || port > 65535) return List.of();
+        List<DirectCandidate> candidates = new ArrayList<>();
+        try {
+            var interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                NetworkInterface network = interfaces.nextElement();
+                try {
+                    if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
+                } catch (Exception ignored) { continue; }
+                var addresses = network.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress address = addresses.nextElement();
+                    if (address.isLoopbackAddress() || address.isLinkLocalAddress()
+                            || address.isMulticastAddress() || address.isAnyLocalAddress()) continue;
+                    if (address instanceof Inet4Address && address.isSiteLocalAddress()) {
+                        candidates.add(DirectCandidate.address(DirectCandidate.Type.LAN,
+                                address.getHostAddress(), port, System.currentTimeMillis()));
+                    } else if (address instanceof Inet6Address) {
+                        if (address.isSiteLocalAddress()) {
+                            candidates.add(DirectCandidate.address(DirectCandidate.Type.LAN,
+                                    address.getHostAddress().split("%")[0], port, System.currentTimeMillis()));
+                        } else {
+                            candidates.add(DirectCandidate.address(DirectCandidate.Type.IPV6_GLOBAL,
+                                    address.getHostAddress().split("%")[0], port, System.currentTimeMillis()));
+                        }
+                    } else if (address instanceof Inet4Address) {
+                        candidates.add(DirectCandidate.address(DirectCandidate.Type.IPV4_PUBLIC,
+                                address.getHostAddress(), port, System.currentTimeMillis()));
+                    }
+                }
+            }
+        } catch (Exception error) {
+            E4PaperClient.LOGGER.debug("Could not enumerate local network interfaces", error);
+        }
+
+        try {
+            String reflexive = endpoint.discoverReflexive(ClientConfig.STUN_SERVERS, 2500)
+                    .get(3, java.util.concurrent.TimeUnit.SECONDS);
+            DirectCandidate candidate = parseReflexive(reflexive);
+            if (candidate != null) candidates.add(candidate);
+        } catch (Exception error) {
+            E4PaperClient.LOGGER.debug("STUN discovery did not return a candidate", error);
+        }
+        return List.copyOf(candidates);
+    }
+
+    public CompletableFuture<Integer> punchPeers(List<DirectCandidate> candidates, long punchAtEpochMs) {
+        List<String> addresses = new ArrayList<>();
+        if (candidates != null) {
+            for (DirectCandidate candidate : candidates) {
+                if (candidate == null || candidate.host() == null || candidate.port() < 1) continue;
+                String host = candidate.host().contains(":") && !candidate.host().startsWith("[")
+                        ? "[" + candidate.host() + "]" : candidate.host();
+                addresses.add(host + ":" + candidate.port());
+            }
+        }
+        return endpoint.punchPeers(addresses.toArray(String[]::new), punchAtEpochMs, 2500, 40);
+    }
+
+    private static DirectCandidate parseReflexive(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        String host;
+        String portText;
+        if (value.startsWith("[")) {
+            int end = value.indexOf("]:");
+            if (end < 0) return null;
+            host = value.substring(1, end);
+            portText = value.substring(end + 2);
+        } else {
+            int colon = value.lastIndexOf(':');
+            if (colon <= 0) return null;
+            host = value.substring(0, colon);
+            portText = value.substring(colon + 1);
+        }
+        try {
+            int port = Integer.parseInt(portText);
+            if (port < 1 || port > 65535) return null;
+            DirectCandidate.Type type = host.contains(":")
+                    ? DirectCandidate.Type.IPV6_GLOBAL : DirectCandidate.Type.IPV4_STUN;
+            return DirectCandidate.address(type, host, port, System.currentTimeMillis());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
     public CompletableFuture<StreamHandle> connect(String rawTicket, List<DirectCandidate> hostCandidates) {
         if (closed.get()) return CompletableFuture.failedFuture(new IllegalStateException("Iroh transport is closed"));
         if (rawTicket == null || rawTicket.isBlank()) {
@@ -77,7 +174,7 @@ public final class IrohTransport implements AutoCloseable {
         return endpoint.connectWithCandidates(rawTicket, candidates,
                         ClientConfig.GAME_ALPN.getBytes(StandardCharsets.UTF_8))
                 .thenCompose(connection -> connection.openBi()
-                        .thenApply(stream -> new StreamHandle(connection, stream))
+                        .thenApply(stream -> new StreamHandle(this, connection, stream))
                         .whenComplete((handle, error) -> {
                             if (error != null) {
                                 try { connection.close(); } catch (Throwable ignored) {}
