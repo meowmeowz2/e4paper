@@ -103,9 +103,6 @@ tasks.register('stageIrohNatives') {
 
 sourceSets.main.resources.srcDir(nativeResources)
 tasks.named('processResources').configure { dependsOn('stageIrohNatives') }
-// The generated native resources are also part of the source set output. Keep
-// Gradle 9 task validation deterministic when building the sources JAR.
-tasks.named('sourcesJar').configure { dependsOn('stageIrohNatives') }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
@@ -116,6 +113,10 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
     withSourcesJar()
 }
+
+// withSourcesJar() creates this task, so configure it only after the Java plugin
+// has registered it. Generated native resources must be staged first.
+tasks.named('sourcesJar').configure { dependsOn('stageIrohNatives') }
 
 processResources {
     inputs.property 'version', project.version
