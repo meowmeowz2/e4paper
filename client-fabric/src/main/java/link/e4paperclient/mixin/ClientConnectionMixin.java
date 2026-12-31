@@ -25,7 +25,7 @@ public abstract class ClientConnectionMixin {
     @Inject(method = "connect", at = @At("HEAD"), require = 0)
     private static void e4paper$capture(InetSocketAddress address, boolean useEpoll,
                                         Connection connection, CallbackInfoReturnable<ChannelFuture> cir) {
-        if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(new DialtoneAddress(smuggled.ticket, smuggled.candidates));
+        if (address instanceof SmuggledInetSocketAddress smuggled) e4paper$ticket.set(new DialtoneAddress(smuggled.ticket, smuggled.candidates, smuggled.connectInput));
         else e4paper$ticket.remove();
     }
 
