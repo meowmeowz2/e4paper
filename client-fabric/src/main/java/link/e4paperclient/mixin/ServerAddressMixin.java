@@ -15,12 +15,15 @@ import java.util.List;
 public class ServerAddressMixin implements TicketSmuggler {
     @Unique private String e4paper$ticket;
     @Unique private List<DirectCandidate> e4paper$candidates = List.of();
-    @Override public void e4paper$setTicket(String ticket, List<DirectCandidate> candidates) {
+    @Unique private String e4paper$connectInput;
+    @Override public void e4paper$setTicket(String ticket, List<DirectCandidate> candidates, String connectInput) {
         e4paper$ticket = ticket;
         e4paper$candidates = candidates == null ? List.of() : List.copyOf(candidates);
+        e4paper$connectInput = connectInput;
     }
     @Override public String e4paper$getTicket() { return e4paper$ticket; }
     @Override public List<DirectCandidate> e4paper$getCandidates() { return e4paper$candidates; }
+    @Override public String e4paper$getConnectInput() { return e4paper$connectInput; }
 
     @Inject(method = "parseString", at = @At("RETURN"), require = 0)
     private static void e4paper$captureRawTicket(String input, CallbackInfoReturnable<ServerAddress> cir) {
@@ -28,7 +31,7 @@ public class ServerAddressMixin implements TicketSmuggler {
         if (address == null || input == null) return;
         ConnectionCode.Parsed parsed = ConnectionCode.parse(input);
         if (parsed.kind() == ConnectionCode.Kind.LONG_DIRECT && parsed.valid()) {
-            ((TicketSmuggler)(Object)address).e4paper$setTicket(parsed.ticket(), parsed.candidates());
+            ((TicketSmuggler)(Object)address).e4paper$setTicket(parsed.ticket(), parsed.candidates(), input);
         }
     }
 }
