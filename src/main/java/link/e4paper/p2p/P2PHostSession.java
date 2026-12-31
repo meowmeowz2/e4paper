@@ -229,7 +229,14 @@ public final class P2PHostSession {
                 return;
             }
 
+            long acceptedAt = System.nanoTime();
             plugin.getLogger().info("Incoming e4all Iroh preconnection detected; awaiting handshake.");
+            CompletableFuture.delayedExecutor(10, TimeUnit.SECONDS).execute(() -> {
+                if (running.get() && !preConnection.isDone()) {
+                    plugin.getLogger().warning("Iroh preconnection is still waiting for its handshake after 10 seconds; "
+                            + "the peer reached the host UDP endpoint but has not completed the game ALPN handshake.");
+                }
+            });
             // Keep the listener accepting while the accepted handshake completes.
             acceptNext(activeEndpoint);
             preConnection.whenComplete((connection, connectionError) -> {
@@ -240,15 +247,25 @@ public final class P2PHostSession {
                     }
                     return;
                 }
-                plugin.getLogger().info("e4all Iroh handshake accepted; opening bidirectional game stream.");
-                connection.acceptBi().whenComplete((stream, streamError) -> {
+                long handshakeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - acceptedAt);
+                plugin.getLogger().info("e4all Iroh handshake accepted in " + handshakeMs
+                        + " ms; opening bidirectional game stream.");
+                CompletableFuture<Stream> streamFuture = connection.acceptBi();
+                CompletableFuture.delayedExecutor(10, TimeUnit.SECONDS).execute(() -> {
+                    if (running.get() && !streamFuture.isDone()) {
+                        plugin.getLogger().warning("Iroh handshake succeeded, but no bidirectional game stream "
+                                + "was accepted within 10 seconds; waiting for the guest to open its stream.");
+                    }
+                });
+                streamFuture.whenComplete((stream, streamError) -> {
                     if (streamError != null || stream == null) {
                         connection.close();
                         if (running.get()) plugin.getLogger().warning("Could not accept e4all game stream: "
                                 + (streamError == null ? "no stream returned" : describe(streamError)));
                         return;
                     }
-                    plugin.getLogger().info("e4all bidirectional game stream established.");
+                    plugin.getLogger().info("e4all bidirectional game stream established; connecting it to Paper at "
+                            + localHost + ":" + localPort + ".");
                     bridge(stream, connection);
                 });
             });
